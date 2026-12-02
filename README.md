@@ -3,7 +3,7 @@
 Game web **match-3 kết hợp đấu pet** đồ họa **3D**, viết bằng **React + TypeScript + Tailwind CSS** (Vite) và **three.js** (React Three Fiber).
 Xếp ngọc ngũ hành để nạp Nộ, hồi máu, dựng giáp và tung kỹ năng của pet hạ gục kẻ địch.
 
-> Đây là game gốc, lấy cảm hứng từ thể loại xếp ngọc đấu pet. Tên, nhân vật và cách chơi đều tự thiết kế; mọi tài nguyên bên ngoài đều là CC0 (xem mục Tài nguyên).
+> Đây là game gốc, lấy cảm hứng từ thể loại xếp ngọc đấu pet. Tên, nhân vật và cách chơi đều tự thiết kế; mọi tài nguyên bên ngoài đều là CC0, riêng font theo giấy phép mở SIL OFL (xem mục Tài nguyên).
 
 ## Chạy thử
 
@@ -118,6 +118,7 @@ Mô phỏng chạy theo lượt: bot đóng vai người chơi, kẻ địch dù
 - **Nhân vật và ngọc 3D:** model của Quaternius (CC0) lấy từ [Poly Pizza](https://poly.pizza): nhân vật từ pack [Ultimate Monsters](https://quaternius.com/packs/ultimatemonsters.html) (có xương và hoạt ảnh), ngọc từ [Ultimate RPG Items Pack](https://quaternius.com/packs/ultimaterpg.html). File `.glb` nằm trong `public/models/` (ngọc ở `public/models/gems/`), tải trực tiếp không qua chuyển đổi. Màu ngọc được tô lại theo hệ trong code. Xem `public/models/CREDITS.txt`.
 - **Nhạc nền:** [Chiptune Battle Music](https://opengameart.org/content/chiptune-battle-music) của pmiller (màn thường) và [8 bit battle loop](https://opengameart.org/content/8-bit-battle-loop) của Wolfgang_ (màn Boss), đều CC0, trong `src/assets/music/` (kèm `CREDITS.txt`). Nút 🔊/🔇 tắt cả nhạc lẫn hiệu ứng âm thanh. Nhạc dùng định dạng OGG Vorbis.
 - **Hiệu ứng kỹ năng:** dựng bằng hạt và hình học three.js (`src/three/Fx3D.tsx`).
+- **Font:** [Bungee](https://fonts.google.com/specimen/Bungee) (tiêu đề), [Be Vietnam Pro](https://fonts.google.com/specimen/Be+Vietnam+Pro) (chữ thường), [Chakra Petch](https://fonts.google.com/specimen/Chakra+Petch) (số), đều theo giấy phép SIL Open Font License. Đóng gói qua các gói `@fontsource/*` (import trong `src/main.tsx`) nên chơi offline vẫn đủ font và dấu tiếng Việt.
 
 ## Hướng phát triển
 
