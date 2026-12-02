@@ -100,10 +100,10 @@ function blastArea(special: Special, at: Position): Position[] {
 
 /**
  * Xử lý 1 bước match: tìm chuỗi, quyết định ngọc đặc biệt sinh ra (4 → bomb, 5+ → lightning,
- * chữ L/T → bomb), rồi lan truyền kích hoạt các ngọc đặc biệt bị phá.
+ * chữ L/T → bomb; `opts.fourSpecial` đổi loại ngọc của match 4), rồi lan truyền kích hoạt các ngọc đặc biệt bị phá.
  * `preferred`: ô người chơi vừa hoán đổi — ngọc đặc biệt ưu tiên sinh ra ở đó.
  */
-export function resolveMatches(board: Board, preferred: Position[] = []): Resolution {
+export function resolveMatches(board: Board, preferred: Position[] = [], opts: { fourSpecial?: Special } = {}): Resolution {
   const runs = findRuns(board)
   const gems = countGems(board, [])
   if (!runs.length) return { cleared: [], spawns: [], gems, thawed: [], cracked: [] }
@@ -127,7 +127,7 @@ export function resolveMatches(board: Board, preferred: Position[] = []): Resolu
   for (const run of runs) {
     if (run.cells.length < 4) continue
     const pick = preferred.find((p) => run.cells.some((c) => c.r === p.r && c.c === p.c))
-    addSpawn(pick ?? run.cells[Math.floor(run.cells.length / 2)], run.cells.length >= 5 ? 'lightning' : 'bomb')
+    addSpawn(pick ?? run.cells[Math.floor(run.cells.length / 2)], run.cells.length >= 5 ? 'lightning' : (opts.fourSpecial ?? 'bomb'))
   }
   for (const k of inH) if (inV.has(k)) addSpawn(matched.get(k)!, 'bomb') // chữ L / T / +
 
@@ -303,6 +303,23 @@ export function placeObstacles(board: Board, kind: ObstacleKind, count: number, 
     const { r, c } = cells.splice(Math.floor(rand() * cells.length), 1)[0]
     const t = next[r][c]!
     next[r][c] = kind === 'rock' ? { id: nextId++, type: 'tho', block: 'rock', hp: BALANCE.rockHp } : { ...t, ice: true }
+  }
+  return next
+}
+
+/** Biến `count` ngọc thường ngẫu nhiên thành ngọc đặc biệt (vật phẩm Thùng Thuốc Nổ). */
+export function placeSpecials(board: Board, special: Special, count: number, rand: () => number = Math.random): Board {
+  if (count <= 0) return board
+  const next = board.map((row) => [...row])
+  const cells: Position[] = []
+  for (let r = 0; r < BOARD_SIZE; r++)
+    for (let c = 0; c < BOARD_SIZE; c++) {
+      const t = next[r][c]
+      if (t && !t.special && !t.block && !t.ice) cells.push({ r, c })
+    }
+  for (let n = 0; n < count && cells.length; n++) {
+    const { r, c } = cells.splice(Math.floor(rand() * cells.length), 1)[0]
+    next[r][c] = { ...next[r][c]!, special }
   }
   return next
 }
