@@ -462,7 +462,7 @@ const shop = chooseNode({ ...atMap, coins: 500 }, 0, () => 0.2)
 assert.equal(shop.status, 'shop')
 assert.equal(shop.stage, 2)
 assert.deepEqual(shop.path, [0, 0])
-assert.equal(shop.shop.length, 5)
+assert.equal(shop.shop.length, 6) // 3 vật phẩm, bình máu, sách XP, Bóng
 assert.ok(shop.shop.some((it) => relicOf(it.id)?.mechanic))
 const r0 = shop.shop.findIndex((it) => relicOf(it.id))
 const bought = buyItem(shop, r0).state
@@ -557,9 +557,9 @@ const megaOf = (pet: typeof hoaHo) => {
   return { plain, mega }
 }
 const fire = megaOf(hoaHo)
-assert.equal(skillInfo(fire.plain).name, currentForm(fire.plain).skill.name)
-assert.equal(skillInfo(fire.mega).name, `Mega · ${currentForm(fire.mega).skill.name}`)
-assert.ok(skillInfo(fire.mega).mega && !skillInfo(fire.plain).mega)
+assert.equal(skillInfo(fire.plain)!.name, currentForm(fire.plain).skill.name)
+assert.equal(skillInfo(fire.mega)!.name, `Mega · ${currentForm(fire.mega).skill.name}`)
+assert.ok(skillInfo(fire.mega)!.mega && !skillInfo(fire.plain)!.mega)
 const hitBy = (b: BattleState) => b.enemy.hp - useSkill(b).state.enemy.hp
 assert.equal(hitBy(fire.mega), Math.round(hitBy(fire.plain) * BALANCE.megaSkill))
 const water = megaOf(PETS.find((p) => p.element === 'thuy')!)
@@ -567,13 +567,13 @@ const wPlain = useSkill(water.plain).state.player
 const wMega = useSkill(water.mega).state.player
 assert.ok(wMega.hp - 1 > wPlain.hp - 1, 'Mega hồi máu nhiều hơn')
 assert.equal(wMega.shield, Math.round(currentForm(water.plain).skill.shield! * BALANCE.megaSkill))
-assert.ok(skillInfo(water.mega).desc.includes(`+${wMega.shield} giáp`))
+assert.ok(skillInfo(water.mega)!.desc.includes(`+${wMega.shield} giáp`))
 const leaf = megaOf(PETS.find((p) => p.element === 'moc')!)
 assert.equal(useSkill(leaf.plain).state.enemy.rageLock, 0)
 const locked = useSkill(leaf.mega)
 assert.equal(locked.state.enemy.rageLock, BALANCE.megaRageLock)
 assert.ok(locked.events.some((e) => e.text === 'Khoá Nộ!'))
-assert.ok(skillInfo(leaf.mega).desc.includes('khoá Nộ'))
+assert.ok(skillInfo(leaf.mega)!.desc.includes('khoá Nộ'))
 // bị khoá Nộ: xếp ngọc không nạp Nộ; hết lượt của nó thì mở khoá
 const lk = { ...locked.state, turn: 'enemy' as const, enemy: { ...locked.state.enemy, stunned: false, rage: 0 } }
 assert.equal(applyGems(lk, 'enemy', gems({ hoa: 3, kim: 3 }), 1).state.enemy.rage, 0)

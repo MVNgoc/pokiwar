@@ -175,6 +175,7 @@ export function DexPanel({ meta, onClose }: { meta: MetaState; onClose: () => vo
               </span>
               {e.boss && <Icon name="crown" size={11} className="absolute left-0.5 top-0.5 text-foil-1" />}
               {d?.beaten ? <Icon name="check" size={11} className="absolute bottom-0.5 right-0.5 rounded-full bg-night/80 text-[#8bf7a6]" /> : null}
+              {d?.caught ? <Icon name="ball" size={11} className="absolute left-0.5 top-0.5 rounded-full bg-night/80 text-foil-1" /> : null}
             </button>
           )
         })}
@@ -191,7 +192,7 @@ export function DexPanel({ meta, onClose }: { meta: MetaState; onClose: () => vo
                 Chiêu: <b>{cur.skill}</b> · {cur.desc}
               </div>
               <div className="mt-1 font-num text-[11px] text-dim">
-                Đã gặp {meta.dex[cur.id].seen} lần · Đã hạ {meta.dex[cur.id].beaten} lần
+                Đã gặp {meta.dex[cur.id].seen} lần · Đã hạ {meta.dex[cur.id].beaten} lần{meta.dex[cur.id].caught ? ` · Thu phục ${meta.dex[cur.id].caught} lần` : ''}
               </div>
             </>
           ) : (

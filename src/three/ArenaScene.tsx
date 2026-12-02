@@ -10,6 +10,7 @@ import { CharacterLights, Platform } from './SceneLights'
 import FxLayer, { EVOLVE_TIMING, EvolveFx3D, MegaEvolveFx } from './Fx3D'
 import { loadCharacter } from './loadCharacter'
 import Scenery from './Scenery'
+import ThrowBall from './ThrowBall'
 import { themeOf } from './themes'
 
 interface Props {
@@ -19,6 +20,8 @@ interface Props {
   cast: Cast | null
   /** đang phát hoạt ảnh tiến hóa Mega (id lượt) */
   megaFx?: number | null
+  /** đang ném Bóng thu phục (id lượt ném) */
+  throwing?: number | null
   /** khoảng cách (px) từ chân nhân vật tới đáy khung; BattleScreen đo theo đỉnh khung trạng thái để không bị che */
   feetFromBottom?: number
 }
@@ -52,32 +55,35 @@ function CameraRig({ feet }: { feet: number }) {
  * Tiến hóa thường: khi `form` tăng, hình cũ gồng năng lượng, đến đỉnh sáng (EVOLVE_TIMING.evo.peak) mới đổi sang hình mới.
  * Trả về hình đang hiển thị, id lượt phát hoạt ảnh (null = không phát) và cờ đang gồng.
  */
-function useEvolveReveal(form: number, id: string) {
-  const [shown, setShown] = useState({ form, id })
+/** `owner`: loài đang đứng ở vị trí này; đổi loài (đổi pet ra trận) thì hiện ngay, không phát hoạt ảnh tiến hóa */
+function useEvolveReveal(form: number, id: string, owner = '') {
+  const [shown, setShown] = useState({ form, id, owner })
   const [fx, setFx] = useState<number | null>(null)
   const counter = useRef(0)
   useEffect(() => {
     const timers: ReturnType<typeof setTimeout>[] = []
-    if (form > shown.form) {
+    if (owner === shown.owner && form > shown.form) {
       setFx(++counter.current)
-      timers.push(setTimeout(() => setShown({ form, id }), EVOLVE_TIMING.evo.peak * 1000))
+      timers.push(setTimeout(() => setShown({ form, id, owner }), EVOLVE_TIMING.evo.peak * 1000))
       timers.push(setTimeout(() => setFx(null), EVOLVE_TIMING.evo.end * 1000))
     } else {
-      setShown({ form, id })
+      setShown({ form, id, owner })
       setFx(null)
     }
     return () => timers.forEach(clearTimeout)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, id])
+  }, [form, id, owner])
+  // vừa đổi loài: hiện ngay dạng hiện tại (không chờ effect, tránh nháy hình pet cũ)
+  if (owner !== shown.owner) return { shown: { form, id, owner }, fx: null, charging: false }
   return { shown, fx, charging: fx != null && shown.form < form }
 }
 
-function Stage({ battle, hitFlash, attacker, cast, megaFx }: Props) {
+function Stage({ battle, hitFlash, attacker, cast, megaFx, throwing }: Props) {
   const viewport = useThree((s) => s.viewport)
   // hai bên đứng cách tâm 32% chiều rộng (pet ở 14%, kẻ địch ở 86%), bất kể tỉ lệ khung hình
   const x = viewport.width * SPREAD
   const { player, enemy, stage } = battle
-  const petEvo = useEvolveReveal(battle.form, battle.pet.forms[battle.form].id)
+  const petEvo = useEvolveReveal(battle.form, battle.pet.forms[battle.form].id, battle.pet.id)
   const foeEvo = useEvolveReveal(enemy.form, enemy.id)
   // đang Mega: đổi sang hình Mega nếu có
   const megaId = battle.mega > 0 ? megaSpriteId(battle.pet.forms[battle.form].id) : null
@@ -145,6 +151,7 @@ function Stage({ battle, hitFlash, attacker, cast, megaFx }: Props) {
       {foeEvo.fx != null && <EvolveFx3D key={`e${foeEvo.fx}`} x={x} color={GEM_COLOR[enemy.element]} tier={enemy.form} />}
       {megaFx != null && <MegaEvolveFx key={megaFx} x={-x} />}
       {cast && <FxLayer key={cast.id} cast={cast} playerX={-x} enemyX={x} />}
+      {throwing != null && <ThrowBall key={throwing} fromX={-x} toX={x} />}
     </>
   )
 }

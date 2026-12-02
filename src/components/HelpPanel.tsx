@@ -82,7 +82,21 @@ export default function HelpPanel({ onClose, inBattle = false }: { onClose: () =
             Ngọc cùng hệ với pet nạp +{BALANCE.ownRage} Nộ, ngọc hệ khác +{BALANCE.otherRage}. Đủ {BALANCE.maxRage} Nộ thì dùng kỹ năng.
           </li>
           <li>Dùng kỹ năng trong lượt của mình và không tốn lượt đi.</li>
+          <li>
+            Tiến hóa lên dạng 2 mở <b>kỹ năng thứ hai</b> theo hệ, chỉ tốn {BALANCE.skill2Rage} Nộ: Hỏa đánh nhanh, Thủy hồi máu và giải hiệu ứng xấu, Mộc hút máu, Kim xuyên giáp, Thổ dựng tường đá. Dạng cuối mạnh hơn.
+          </li>
           <li>Combo liên tiếp tăng hiệu quả thêm {Math.round(BALANCE.comboStep * 100)}% mỗi bậc.</li>
+        </Section>
+
+        <Section title="Đội hình và thu phục">
+          <li>
+            Khi kẻ địch thường hoặc Tinh anh còn ≤ {Math.round(BALANCE.captureHp * 100)}% máu, bấm <I n="ball" /> để ném Bóng. Máu càng thấp càng dễ trúng, đang choáng thì dễ hơn, Tinh anh khó hơn. Trúng thì thắng trận và kẻ địch vào đội; hụt thì mất lượt và kẻ địch nổi giận. Bắt đầu với {BALANCE.startBalls} Bóng, mua thêm ở cửa hàng. Không thu phục được Boss.
+          </li>
+          <li>
+            Đội tối đa {BALANCE.teamMax} pet. Chạm lá bài pet dự bị để đổi ra trận (tốn lượt, mất giáp nhưng giải hiệu ứng xấu). Pet gục thì pet dự bị tự vào thay; cả đội gục mới thua.
+          </li>
+          <li>Pet dự bị nhận {Math.round(BALANCE.benchXp * 100)}% XP hạ địch. Hồi máu sau trận không hồi sinh pet đã gục: dùng điểm nghỉ, bình máu hoặc phần thưởng nghỉ ngơi (hồi cả đội).</li>
+          <li>Pet thu phục mang hệ và chuỗi tiến hóa của loài (có cả hệ Kim, Thổ) nhưng không Mega được.</li>
         </Section>
 
         <Section title="Mega">

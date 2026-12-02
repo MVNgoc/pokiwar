@@ -25,7 +25,13 @@ import {
   tickTurn,
   toReward,
   useSkill as castSkill,
+  canCapture,
+  canSwitch,
+  skillOf,
+  switchPet,
+  tryCapture,
   type Result,
+  type SkillSlot,
 } from '../game/combat'
 import { BALANCE } from '../game/constants'
 import { play } from '../game/sfx'
@@ -75,6 +81,8 @@ export function useGame(pet: Pet, paused = false, asc = 0, mode: ModeKind = 'cla
   const [attacker, setAttacker] = useState<Side | null>(null)
   const [cast, setCast] = useState<Cast | null>(null)
   const [megaFx, setMegaFx] = useState<number | null>(null)
+  /** đang ném Bóng thu phục (khoá hoạt ảnh) */
+  const [throwing, setThrowing] = useState<number | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [enemyPick, setEnemyPick] = useState<Move | null>(null)
   /** gợi ý nước đi cho người chơi khi sắp hết giờ (hai ô chớp tắt) */
@@ -304,21 +312,23 @@ export function useGame(pet: Pet, paused = false, asc = 0, mode: ModeKind = 'cla
     if (valid && !stale(e) && battleRef.current.status === 'playing') endTurn()
   }
 
-  /** Kỹ năng là hành động tự do trong lượt của mình: không tốn lượt đi. */
-  const useSkill = async () => {
+  /** Kỹ năng là hành động tự do trong lượt của mình: không tốn lượt đi. Ô 2 = kỹ năng thứ hai (hiệu ứng theo hệ). */
+  const useSkill = async (slot: SkillSlot = 1) => {
     const cur = battleRef.current
-    if (busyRef.current || pausedRef.current || !canUseSkill(cur)) return
+    if (busyRef.current || pausedRef.current || !canUseSkill(cur, slot)) return
     const e = epoch.current
     setBusyBoth(true)
-    const offensive = !!cur.pet.skill.damage
+    const offensive = !!skillOf(cur, slot)?.damage
     const id = floatId.current++
-    setCast({ id, fxId: [currentForm(cur).id, cur.pet.id].find((k) => FX_PLANS[k]) ?? `pet-${cur.pet.element}`, side: 'player', offensive, tier: cur.form + (cur.mega > 0 ? 1 : 0), mega: cur.mega > 0 })
+    const fxId = slot === 1 ? ([currentForm(cur).id, cur.pet.id].find((k) => FX_PLANS[k]) ?? `pet-${cur.pet.element}`) : `pet-${cur.pet.element}`
+    pushFloats([{ side: 'player', text: skillOf(cur, slot)!.name, kind: 'combo' }])
+    setCast({ id, fxId, side: 'player', offensive, tier: slot === 1 ? cur.form + (cur.mega > 0 ? 1 : 0) : 0, mega: cur.mega > 0 })
     play('skill')
     if (offensive) flashAttack('player')
     setTimeout(() => setCast((c) => (c?.id === id ? null : c)), 1500)
     await sleep(offensive ? FLIGHT_MS : 150) // đòn trúng sau khi hiệu ứng bay tới nơi
     if (stale(e)) return
-    commit(castSkill(battleRef.current))
+    commit(castSkill(battleRef.current, slot))
     await sleep(600)
     if (!stale(e)) setBusyBoth(false)
   }
@@ -342,6 +352,48 @@ export function useGame(pet: Pet, paused = false, asc = 0, mode: ModeKind = 'cla
     if (stale(e)) return
     setMegaFx(null)
     setBusyBoth(false)
+  }
+
+  /**
+   * Đổi pet dự bị `i` ra trận. Trong trận: tốn lượt đi (chờ pet mới vào sân rồi sang lượt kẻ địch).
+   * Ngoài trận (phần thưởng, bản đồ, cửa hàng…): đổi tự do để chọn pet đi đầu.
+   */
+  const switchTo = async (i: number) => {
+    const cur = battleRef.current
+    if (busyRef.current || pausedRef.current || !canSwitch(cur, i)) return
+    play('swap')
+    if (cur.status !== 'playing') {
+      commit(switchPet(cur, i))
+      return
+    }
+    const e = epoch.current
+    setBusyBoth(true)
+    commit(switchPet(cur, i))
+    await sleep(900)
+    if (stale(e)) return
+    setBusyBoth(false)
+    if (battleRef.current.status === 'playing') endTurn()
+  }
+
+  /** Ném Bóng thu phục: trúng thì thắng trận và kẻ địch vào đội; hụt thì mất lượt. */
+  const capture = async () => {
+    const cur = battleRef.current
+    if (busyRef.current || pausedRef.current || !canCapture(cur)) return
+    const e = epoch.current
+    setBusyBoth(true)
+    play('swap')
+    pushFloats([{ side: 'enemy', text: 'Ném Bóng!', kind: 'combo' }])
+    setThrowing(floatId.current++)
+    await sleep(1300) // bóng bay tới, lắc lư
+    if (stale(e)) return
+    const res = tryCapture(battleRef.current)
+    setThrowing(null)
+    if (!res.caught) play('invalid')
+    commit(res)
+    await sleep(600)
+    if (stale(e)) return
+    setBusyBoth(false)
+    if (!res.caught && battleRef.current.status === 'playing') endTurn()
   }
 
   /** Chọn phần thưởng sau trận (vật phẩm hoặc nghỉ ngơi). */
@@ -391,6 +443,7 @@ export function useGame(pet: Pet, paused = false, asc = 0, mode: ModeKind = 'cla
     setEnemyPick(null)
     setHintMove(null)
     setMegaFx(null)
+    setThrowing(null)
     setClearing(new Set())
     setBusyBoth(false)
   }
@@ -433,5 +486,5 @@ export function useGame(pet: Pet, paused = false, asc = 0, mode: ModeKind = 'cla
     return () => clearInterval(t)
   }, [pushFloats])
 
-  return { board, battle, clearing, busy, floats, hitFlash, shaking, attacker, cast, megaFx, notice, enemyPick, hintMove, best, newBest, runEnd, trySwap, useSkill, doMega, chooseReward, chooseRest: chooseRestOption, pickNode, buy, openChest, intro, startRun: () => setIntro(false), chooseEvent: chooseEventOption, leave, restart }
+  return { board, battle, clearing, busy, floats, hitFlash, shaking, attacker, cast, megaFx, notice, enemyPick, hintMove, best, newBest, runEnd, trySwap, useSkill, doMega, switchTo, capture, throwing, chooseReward, chooseRest: chooseRestOption, pickNode, buy, openChest, intro, startRun: () => setIntro(false), chooseEvent: chooseEventOption, leave, restart }
 }

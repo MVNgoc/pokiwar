@@ -12,6 +12,7 @@ import { createRun } from '../src/game/modes'
 import { EMPTY_META } from '../src/game/meta'
 import { dayKey } from '../src/game/rng'
 import type { ModeKind } from '../src/game/types'
+import { canCapture, captureChance, skillOf, tryCapture } from '../src/game/combat'
 import { activateMega, applyGems, boardOpts, buyItem, canMega, stageRule, canEnemyCast, canUseSkill, chargeWindup, chooseEvent, chooseNode, chooseRest, createBattle, enemyCastSkill, enemyUpkeep, leaveNode, nextOptions, openTreasure, passTurn, pickReward, startBombs, toReward, useSkill } from '../src/game/combat'
 import { eventOf } from '../src/game/events'
 import { BALANCE } from '../src/game/constants'
@@ -88,7 +89,7 @@ function runGame(petIndex: number, skill: Skill) {
     if (battle.status === 'shop') {
       // mua theo thứ tự: vật phẩm ưu tiên, rồi hồi máu nếu thiếu máu
       for (;;) {
-        const i = battle.shop.findIndex((it) => !it.sold && it.price <= battle.coins && (it.id === 'heal' ? battle.player.hp < battle.player.maxHp * 0.6 : it.id !== 'xp'))
+        const i = battle.shop.findIndex((it) => !it.sold && it.price <= battle.coins && (it.id === 'heal' ? battle.player.hp < battle.player.maxHp * 0.6 : it.id === 'ball' ? TEAM && battle.balls < 2 && battle.team.length < 2 : it.id !== 'xp'))
         if (i < 0 || !smart) break
         battle = buyItem(battle, i).state
       }
@@ -121,7 +122,20 @@ function runGame(petIndex: number, skill: Skill) {
       // bot khá/thông minh dùng Mega ngay khi được (ưu tiên hơn kỹ năng); bot ngẫu nhiên thì không
       if (smart && canMega(battle)) battle = activateMega(battle).state
       else if (canUseSkill(battle)) battle = useSkill(battle).state
+      // kỹ năng 2: dùng khi máu thấp và chiêu có hồi máu (Thủy, Mộc), hoặc Nộ chưa đầy mà chiêu gây sát thương
+      else if (smart && canUseSkill(battle, 2)) {
+        const k2 = skillOf(battle, 2)!
+        const low = battle.player.hp < battle.player.maxHp * 0.45
+        if ((low && (k2.healPct || k2.drain)) || (!k2.healPct && battle.player.rage < 70)) battle = useSkill(battle, 2).state
+      }
       if (battle.status !== 'playing') continue
+      // thu phục khi tỉ lệ đủ cao (TEAM=0 để tắt, so sánh với lối chơi một pet)
+      if (TEAM && smart && canCapture(battle) && captureChance(battle) >= 0.45) {
+        const r = tryCapture(battle)
+        battle = r.state
+        if (!r.caught && battle.status === 'playing') battle = passTurn(battle).state
+        continue
+      }
       const [a, b] = pickPlayerMove(board, battle, skill)
       ;({ board, battle } = play(board, battle, 'player', a, b))
     } else {
@@ -146,6 +160,8 @@ const N = Number(process.argv[2] ?? 200)
 const ONLY = process.env.ONLY
 /** Chế độ: MODE=bossrush npx tsx scripts/sim.ts 30 (daily dùng DAY=YYYY-MM-DD, mặc định hôm nay) */
 const MODE = (process.env.MODE ?? 'classic') as ModeKind
+/** TEAM=0: bot không thu phục (đo lối chơi một pet) */
+const TEAM = process.env.TEAM !== '0'
 const DAY = process.env.DAY ?? dayKey()
 
 console.log(`Mô phỏng ${N} ván/pet, chế độ ${MODE}, theo lượt\n`)

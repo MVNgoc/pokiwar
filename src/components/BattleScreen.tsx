@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { canMega, canUseSkill, nextEvolveXp, skillInfo, stageRule, turnTime } from '../game/combat'
+import { canCapture, canMega, canSwitch, canUseSkill, captureChance, nextEvolveXp, skillInfo, stageRule, turnTime, type SkillSlot } from '../game/combat'
 import { BALANCE, BOSSES, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
 import { NODE_INFO, RULE_INFO, ruleText } from '../game/run'
@@ -8,7 +8,7 @@ import { Shards } from './MetaPanels'
 import { ACHIEVEMENTS, bossKills, dailyStreak, type RunEnd } from '../game/meta'
 import { DAILY_MODIFIERS } from '../game/modes'
 import type { PetRecord } from '../game/storage'
-import type { BattleState, Side } from '../game/types'
+import type { BattleState, Side, TeamMember } from '../game/types'
 import type { Cast, FloatText } from '../hooks/useGame'
 import ArenaScene from '../three/ArenaScene'
 import { EVOLVE_TIMING } from '../three/Fx3D'
@@ -30,8 +30,14 @@ interface Props {
   best: PetRecord
   newBest: boolean
   busy: boolean
-  onSkill: () => void
+  onSkill: (slot?: SkillSlot) => void
   onMega: () => void
+  /** đổi pet dự bị thứ i ra trận */
+  onSwitch: (i: number) => void
+  /** ném Bóng thu phục */
+  onCapture: () => void
+  /** đang ném Bóng (khoá hoạt ảnh bóng bay) */
+  throwing: number | null
   onReward: (id: string) => void
   onRest: (choice: 'heal' | 'xp') => void
   onNode: (i: number) => void
@@ -292,12 +298,56 @@ function ModeRecord({ battle, runEnd }: { battle: BattleState; runEnd: RunEnd })
   )
 }
 
-export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onReward, onRest, onNode, onBuy, onTreasure, onEvent, onLeave, runEnd, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
+/** Ảnh nhỏ của một dạng pet (ảnh tĩnh cá nhân); thiếu ảnh thì hiện emoji */
+function Thumb({ id, emoji }: { id: string; emoji: string }) {
+  const [ok, setOk] = useState(true)
+  if (!ok) return <span className="text-lg">{emoji}</span>
+  return <img src={`${import.meta.env.BASE_URL}local-assets/${id}.png`} alt="" onError={() => setOk(false)} className="h-full w-full object-contain" draggable={false} />
+}
+
+/** Pet dự bị: lá bài nhỏ kèm thanh máu; chạm để đổi ra trận (tốn lượt). Pet gục thì xám lại. */
+function BenchCard({ m, enabled, onClick }: { m: TeamMember; enabled: boolean; onClick: () => void }) {
+  const f = m.pet.forms[m.form]
+  const down = m.hp <= 0
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!enabled}
+      data-el={m.pet.element}
+      title={down ? `${f.name} đã gục (hồi lại sau trận hoặc ở điểm nghỉ)` : `Đổi ${f.name} ra trận (tốn lượt) · ${m.hp}/${m.maxHp} HP`}
+      aria-label={`Đổi ${f.name} ra trận`}
+      className={`relative flex aspect-[63/88] w-9 shrink-0 flex-col rounded-[5px] p-[2px] transition active:scale-95 lg:w-11 [background:linear-gradient(135deg,var(--f1),var(--f3))] ${down ? 'grayscale' : ''} ${enabled ? 'hover:-translate-y-0.5' : 'opacity-60'}`}
+    >
+      <span className="flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-[3px] [background:radial-gradient(circle_at_50%_60%,var(--f2),var(--f3))]">
+        <Thumb id={f.id} emoji={m.pet.emoji} />
+      </span>
+      <span className="mt-[2px] h-1 overflow-hidden rounded-full bg-black/60">
+        <span className="block h-full bg-[#5be37d]" style={{ width: `${(m.hp / m.maxHp) * 100}%` }} />
+      </span>
+      {down ? (
+        <Icon name="skull" size={14} className="absolute left-1/2 top-[38%] -translate-x-1/2 -translate-y-1/2 text-white [filter:drop-shadow(0_1px_1px_#000)]" />
+      ) : (
+        <span className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-night text-white ring-1 ring-white/40">
+          <Icon name="swap" size={10} />
+        </span>
+      )}
+    </button>
+  )
+}
+
+export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onSwitch, onCapture, throwing, onReward, onRest, onNode, onBuy, onTreasure, onEvent, onLeave, runEnd, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
   const { player, enemy, stage, score, status } = battle
   const ready = canUseSkill(battle) && !busy
   const megaReady = canMega(battle) && !busy
-  const skill = skillInfo(battle)
-  const finalForm = battle.form === battle.pet.forms.length - 1
+  const skill = skillInfo(battle)!
+  const skill2 = skillInfo(battle, 2)
+  const ready2 = canUseSkill(battle, 2) && !busy
+  const chance = captureChance(battle)
+  const captureReady = canCapture(battle) && !busy
+  const teamFull = battle.team.length + 1 >= BALANCE.teamMax
+  // Mega: chỉ pet có đủ 3 dạng (pet thu phục ít dạng hơn thì không Mega)
+  const finalForm = battle.pet.forms.length >= 3 && battle.form === battle.pet.forms.length - 1
   const turnInfo = { pct: (battle.turnLeft / turnTime(battle, battle.turn)) * 100, secs: Math.ceil(battle.turnLeft / 1000) }
   const total = battle.map.length
   const here = battle.run[stage - 1]
@@ -318,7 +368,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pt-2 lg:rounded-2xl lg:px-6 lg:pt-4 lg:shadow-2xl lg:ring-2 lg:ring-violet/40 ${shaking ? 'animate-shake' : ''}`}
       style={{ background: `url(${bgUrl(theme)}) center bottom / cover no-repeat, ${theme.skyMid}` }}
     >
-      <ArenaScene battle={battle} hitFlash={hitFlash} attacker={attacker} cast={cast} megaFx={megaFx} feetFromBottom={lay.feet} />
+      <ArenaScene battle={battle} hitFlash={hitFlash} attacker={attacker} cast={cast} megaFx={megaFx} throwing={throwing} feetFromBottom={lay.feet} />
       {evo && <EvolveBanner key={evo.key} info={evo} />}
       {megaFx != null && (
         <div key={megaFx} className="pointer-events-none absolute inset-0 z-30">
@@ -504,16 +554,69 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         </div>
       )}
 
+      {/* hàng phụ (rộng hết khung, nằm trên các nút góc): đội dự bị, kỹ năng thứ hai, Bóng thu phục */}
+      {(battle.team.length > 0 || skill2 || battle.pet.forms.length > 1 || (!enemy.boss && playing)) && (
+        <div className="relative z-10 mx-auto mb-1.5 flex max-w-full flex-wrap items-center justify-center gap-2 px-2">
+          {battle.team.length > 0 && (
+            <div className="flex items-center gap-1.5 border-r border-white/15 pr-2" aria-label="Đội dự bị">
+              {battle.team.map((m, i) => (
+                <BenchCard key={`${m.pet.id}-${i}`} m={m} enabled={!busy && canSwitch(battle, i) && playing} onClick={() => onSwitch(i)} />
+              ))}
+            </div>
+          )}
+          {skill2 ? (
+            <button
+              onClick={() => onSkill(2)}
+              disabled={!ready2}
+              data-el={battle.pet.element}
+              title={`${skill2.name} (${skill2.cost} Nộ): ${skill2.desc}`}
+              className={`btn-skill py-2 pl-3 pr-5 text-xs lg:text-sm ${ready2 ? 'ready' : ''}`}
+            >
+              {skill2.name} <span className="font-num opacity-80">{skill2.cost}</span>
+            </button>
+          ) : (
+            battle.pet.forms.length > 1 && (
+              <span className="tag bg-night/70 px-2 py-1 text-[10px] text-dim lg:text-xs" title={`Kỹ năng thứ hai mở khi ${battle.player.name} tiến hóa`}>
+                <span>
+                  <Icon name="lock" size={11} /> Kỹ năng 2
+                </span>
+              </span>
+            )
+          )}
+          {!enemy.boss && playing && (
+            <button
+              onClick={onCapture}
+              disabled={!captureReady}
+              title={
+                battle.balls <= 0
+                  ? 'Hết Bóng: mua thêm ở cửa hàng'
+                  : teamFull
+                    ? `Đội đã đủ ${BALANCE.teamMax} pet`
+                    : chance > 0
+                      ? `Ném Bóng thu phục ${enemy.name}: ${Math.round(chance * 100)}% (tốn lượt nếu hụt)`
+                      : `Làm ${enemy.name} còn ≤ ${Math.round(BALANCE.captureHp * 100)}% máu để thu phục`
+              }
+              aria-label="Ném Bóng thu phục"
+              className={`btn-ghost flex items-center gap-1 px-2.5 py-2 text-xs disabled:opacity-50 lg:text-sm ${captureReady ? '!border-foil-1 text-white shadow-[0_0_12px_var(--color-foil-2)]' : ''}`}
+            >
+              <Icon name="ball" size={16} className={captureReady ? 'text-foil-1' : ''} />
+              <b className="font-num">{battle.balls}</b>
+              {chance > 0 && !teamFull && battle.balls > 0 && <span className="font-num text-foil-1">{Math.round(chance * 100)}%</span>}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="relative z-10 mx-auto mb-2 flex items-center gap-2">
-      <button
-        onClick={onSkill}
-        disabled={!ready}
-        data-el={battle.pet.element}
-        title={`${skill.name}: ${skill.desc}`}
-        className={`btn-skill py-2.5 pl-4 pr-7 text-sm lg:text-base ${ready ? 'ready animate-ready' : ''} ${skill.mega ? 'mega' : ''}`}
-      >
-        {skill.mega ? <Icon name="star" size={15} /> : <ElementDot element={battle.pet.element} size={16} />} {skill.name}
-      </button>
+        <button
+          onClick={() => onSkill(1)}
+          disabled={!ready}
+          data-el={battle.pet.element}
+          title={`${skill.name}: ${skill.desc}`}
+          className={`btn-skill py-2.5 pl-4 pr-7 text-sm lg:text-base ${ready ? 'ready animate-ready' : ''} ${skill.mega ? 'mega' : ''}`}
+        >
+          {skill.mega ? <Icon name="star" size={15} /> : <ElementDot element={battle.pet.element} size={16} />} {skill.name}
+        </button>
         {finalForm && (
           <button
             onClick={onMega}

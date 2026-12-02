@@ -108,6 +108,19 @@ export const BALANCE = {
   advantage: 1.5, // khắc chế: sát thương gây ra x1.5
   disadvantage: 0.7, // bị khắc: sát thương gây ra x0.7
   affinity: 1.5, // ngọc cùng hệ với pet
+  teamMax: 3, // số pet tối đa trong đội (tính cả pet ra trận)
+  benchXp: 0.35, // pet dự bị nhận 35% XP hạ kẻ địch
+  startBalls: 2, // Bóng thu phục lúc bắt đầu chuyến đi
+  priceBall: 30, // giá Bóng ở cửa hàng
+  captureHp: 0.4, // chỉ thu phục được khi kẻ địch còn ≤ 40% máu
+  captureMin: 0.25, // tỉ lệ ở đúng ngưỡng máu, tăng dần tới captureMax khi máu gần 0
+  captureMax: 0.95,
+  captureElite: 0.7, // Tinh anh khó thu phục hơn
+  captureStun: 0.15, // kẻ địch đang choáng: dễ hơn
+  captureFailRage: 25, // thu phục hụt: kẻ địch nổi giận, +Nộ
+  capturedHp: 0.5, // pet mới thu phục vào đội với 50% máu
+  skill2Rage: 50, // kỹ năng thứ hai (mở khi tiến hoá) tốn 50 Nộ
+  skill2Final: 1.35, // dạng cuối: kỹ năng thứ hai mạnh hơn
 }
 
 /** Ngũ hành tương khắc: khóa khắc giá trị (Kim → Mộc → Thổ → Thủy → Hỏa → Kim) */

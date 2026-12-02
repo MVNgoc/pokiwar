@@ -154,6 +154,20 @@ export interface RunTally {
   rests: number
   /** tổng xu kiếm được */
   coins: number
+  /** id loài kẻ địch đã thu phục */
+  caught: string[]
+}
+
+/** Pet trong đội đang ngồi dự bị (pet ra trận nằm ở các trường pet/form/xp/player của BattleState) */
+export interface TeamMember {
+  pet: Pet
+  form: number
+  xp: number
+  hp: number
+  maxHp: number
+  /** máu tối đa cộng thêm (nâng cấp, Sinh Mệnh) */
+  bonusHp: number
+  rage: number
 }
 
 export type Status = 'playing' | 'stageClear' | 'reward' | 'rest' | 'map' | 'shop' | 'event' | 'treasure' | 'won' | 'lost'
@@ -208,6 +222,10 @@ export interface BattleState {
   turnNo: number
   player: PlayerState
   enemy: EnemyState
+  /** các pet dự bị trong đội (tối đa TEAM_MAX - 1); pet gục có hp = 0 */
+  team: TeamMember[]
+  /** số Bóng thu phục còn lại */
+  balls: number
 }
 
 export interface FloatEvent {
@@ -239,6 +257,12 @@ export interface Skill {
   shield?: number
   /** làm kẻ địch choáng: mất lượt kế tiếp */
   stun?: boolean
+  /** sát thương xuyên giáp (bỏ qua giáp của kẻ địch) */
+  pierce?: boolean
+  /** hút máu: hồi lại theo tỉ lệ sát thương gây ra (1 = bằng đúng lượng máu kẻ địch mất) */
+  drain?: number
+  /** giải mọi hiệu ứng xấu (độc, phong ấn, suy yếu) */
+  cleanse?: boolean
 }
 
 export interface Pet {
