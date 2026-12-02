@@ -4,14 +4,17 @@ import Backdrop from './Backdrop'
 import ElementDot from './ElementDot'
 import HelpPanel, { HelpButton } from './HelpPanel'
 import { HoloCard } from './Holo'
-import { ELEMENT_INFO } from '../game/constants'
+import { BALANCE, COUNTER, ELEMENT_INFO, ELEMENTS } from '../game/constants'
 import { GENERATIONS, PETS } from '../game/pets'
-import type { Pet } from '../game/types'
+import type { Element, Pet } from '../game/types'
 import Creature from '../three/Creature'
 import { CharacterLights, Platform } from '../three/SceneLights'
 import { GEM_COLOR } from '../three/gems'
 import { loadCharacter } from '../three/loadCharacter'
 import { bgUrl, THEMES } from '../three/themes'
+
+/** Hệ khắc chế hệ `el` (hệ mà `el` bị khắc) */
+const weakTo = (el: Element): Element => ELEMENTS.find((e) => COUNTER[e] === el)!
 
 /** Ảnh nhỏ của pokemon (ảnh tĩnh cá nhân); thiếu ảnh thì hiện emoji */
 function PetThumb({ pet }: { pet: Pet }) {
@@ -78,12 +81,29 @@ export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
 
       <div className="flex min-h-0 flex-1 flex-col items-center gap-3 lg:flex-none lg:flex-row lg:items-stretch lg:justify-center lg:gap-10">
       {/* lá bài của pet đang chọn: cảnh 3D nằm trong khung tranh */}
-      <HoloCard key={sel.id} el={sel.element} className="aspect-[63/88] h-[40dvh] min-h-[220px] shrink-0 lg:h-[min(72dvh,640px)]" innerClassName="flex flex-col gap-1.5 p-2 lg:gap-2.5 lg:p-3.5">
-        <div className="flex items-baseline justify-between gap-2">
-          <span className="truncate font-display text-sm lg:text-2xl">{sel.name}</span>
-          <span data-el={sel.element} className="shrink-0 font-num text-xs font-bold text-[var(--f1)] lg:text-lg">{sel.maxHp} HP</span>
+      <HoloCard key={sel.id} el={sel.element} className="aspect-[63/88] h-[44dvh] min-h-[240px] shrink-0 lg:h-[min(74dvh,660px)]" innerClassName="flex flex-col gap-1 p-2 lg:gap-2 lg:p-3.5">
+        {/* đầu thẻ: giai đoạn + tên bên trái, HP + icon hệ góc trên bên phải */}
+        <div data-el={sel.element} className="flex items-end gap-1.5 lg:gap-2">
+          <div className="flex min-w-0 flex-col">
+            <span className="tag w-fit bg-[var(--f2)] px-1.5 text-[7px] font-extrabold uppercase leading-[1.5] tracking-wider text-night lg:text-[10px]">
+              <span>Cơ bản</span>
+            </span>
+            <span className="truncate font-display text-[15px] leading-tight lg:text-[28px]">{sel.name}</span>
+          </div>
+          <div className="ml-auto flex shrink-0 items-center gap-1 lg:gap-1.5">
+            <span className="flex items-baseline gap-0.5 font-num font-bold leading-none">
+              <span className="text-[8px] text-[var(--f1)] lg:text-xs">HP</span>
+              <span className="text-base lg:text-3xl">{sel.maxHp}</span>
+            </span>
+            <span className="rounded-full p-[2px] shadow-[0_0_10px_var(--f2)] [background:linear-gradient(135deg,var(--f1),var(--f3))]">
+              <span className="block lg:hidden"><ElementDot element={sel.element} size={18} /></span>
+              <span className="hidden lg:block"><ElementDot element={sel.element} size={30} /></span>
+            </span>
+          </div>
         </div>
-        <div data-el={sel.element} style={{ backgroundImage: `url(${bgUrl(THEMES[0])})` }} className="relative min-h-0 flex-1 overflow-hidden rounded bg-cover bg-bottom shadow-[inset_0_0_0_2px_rgba(255,255,255,.35)]">
+
+        {/* khung tranh: cảnh 3D, viền theo hệ */}
+        <div data-el={sel.element} style={{ backgroundImage: `url(${bgUrl(THEMES[0])})` }} className="relative min-h-0 flex-1 overflow-hidden bg-cover bg-bottom shadow-[0_0_0_2px_var(--f1),0_0_0_4px_var(--f3),inset_0_0_14px_rgba(0,0,0,.45)]">
           <Canvas className="!absolute inset-0" dpr={[1, 1.5]} flat gl={{ alpha: true, antialias: true }} camera={{ fov: 32, position: [0, 1.5, 8.6] }} onCreated={({ camera }) => camera.lookAt(0, 0.95, 0)}>
             <CharacterLights />
             <Suspense fallback={null}>
@@ -92,21 +112,58 @@ export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
             </Suspense>
           </Canvas>
         </div>
-        <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-dim lg:text-xs">
-          <span className="flex items-center gap-1"><ElementDot element={sel.element} size={12} /> Hệ {ELEMENT_INFO[sel.element].label}</span>
-          <span>Thế hệ {sel.gen}</span>
+        {/* dải thông tin dưới tranh */}
+        <div data-el={sel.element} className="mx-3 mt-1 -skew-x-12 bg-[linear-gradient(90deg,var(--f3),var(--f2),var(--f3))] py-px text-center text-[8px] italic text-white/90 lg:text-[11px]">
+          <span className="inline-block skew-x-12">Pokémon hệ {ELEMENT_INFO[sel.element].label} · Thế hệ {sel.gen} · Dạng 1/{sel.forms.length}</span>
         </div>
-        <div data-el={sel.element} className="flex items-center justify-between gap-2 border-t border-white/15 pt-1 text-[11px] font-extrabold lg:pt-2 lg:text-base">
-          <span className="truncate">{sk.name}</span>
-          {dmg > 0 && <span className="font-num text-sm text-[var(--f1)] lg:text-2xl">{dmg}</span>}
-        </div>
-        <div className="flex justify-center gap-1 text-[9px] text-dim lg:text-xs">
-          {sel.forms.map((f, i) => (
-            <span key={f.id} className="flex items-center gap-1">
-              {i > 0 && <span className="opacity-50">›</span>}
-              <span className={i === 0 ? 'text-white' : ''}>{f.name}</span>
+
+        {/* chiêu thức: chi phí bên trái, tên giữa, sát thương bên phải */}
+        <div data-el={sel.element} className="mt-0.5 flex flex-col gap-0.5 lg:mt-1">
+          <div className="flex items-center gap-1.5 lg:gap-2.5">
+            <span className="flex shrink-0 gap-0.5" title={`Cần đầy ${BALANCE.maxRage} Nộ`}>
+              <span className="block lg:hidden"><ElementDot element={sel.element} size={12} /></span>
+              <span className="block lg:hidden"><ElementDot element={sel.element} size={12} /></span>
+              <span className="hidden lg:block"><ElementDot element={sel.element} size={20} /></span>
+              <span className="hidden lg:block"><ElementDot element={sel.element} size={20} /></span>
             </span>
-          ))}
+            <span className="min-w-0 flex-1 truncate text-[12px] font-extrabold lg:text-xl">{sk.name}</span>
+            {dmg > 0 && <span className="shrink-0 font-num text-base font-bold text-[var(--f1)] lg:text-3xl">{dmg}</span>}
+          </div>
+          <p className="line-clamp-2 text-[8.5px] leading-snug text-white/75 lg:text-[13px]">{sk.desc}</p>
+        </div>
+
+        {/* hàng cuối: khắc chế / bị khắc / nạp Nộ (như điểm yếu / kháng / rút lui) */}
+        <div className="grid grid-cols-3 border-y border-white/15 py-0.5 text-center lg:py-1.5">
+          <div className="flex flex-col items-center gap-px">
+            <span className="text-[7px] uppercase tracking-wide text-dim lg:text-[10px]">Khắc chế</span>
+            <span className="flex items-center gap-0.5 font-num text-[10px] font-bold lg:text-sm">
+              <ElementDot element={COUNTER[sel.element]} size={11} />×{BALANCE.advantage}
+            </span>
+          </div>
+          <div className="flex flex-col items-center gap-px border-x border-white/10">
+            <span className="text-[7px] uppercase tracking-wide text-dim lg:text-[10px]">Bị khắc</span>
+            <span className="flex items-center gap-0.5 font-num text-[10px] font-bold lg:text-sm">
+              <ElementDot element={weakTo(sel.element)} size={11} />×{BALANCE.disadvantage}
+            </span>
+          </div>
+          <div className="flex flex-col items-center gap-px">
+            <span className="text-[7px] uppercase tracking-wide text-dim lg:text-[10px]">Nạp Nộ</span>
+            <span className="font-num text-[10px] font-bold lg:text-sm">×{sel.rageMul.toFixed(2)}</span>
+          </div>
+        </div>
+
+        {/* chân thẻ: lời mô tả + chuỗi tiến hóa */}
+        <div className="hidden text-[11px] italic leading-snug text-white/70 lg:block">{sel.desc}</div>
+        <div className="flex items-center justify-between gap-1 text-[8px] text-dim lg:text-[11px]">
+          <span className="flex min-w-0 items-center gap-1 truncate">
+            {sel.forms.map((f, i) => (
+              <span key={f.id} className="flex items-center gap-1">
+                {i > 0 && <span className="opacity-50">›</span>}
+                <span className={i === 0 ? 'text-white' : ''}>{f.name}</span>
+              </span>
+            ))}
+          </span>
+          <span data-el={sel.element} className="shrink-0 text-[var(--f1)]">★</span>
         </div>
       </HoloCard>
 
