@@ -8,7 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "sim": "tsx scripts/sim.ts",
-    "test": "tsx src/game/board.test.ts && tsx src/game/combat.test.ts && tsx src/game/storage.test.ts && tsx src/game/meta.test.ts"
+    "test": "tsx src/game/board.test.ts && tsx src/game/combat.test.ts && tsx src/game/storage.test.ts && tsx src/game/meta.test.ts && tsx src/game/modes.test.ts"
   },
   "dependencies": {
     "@fontsource/be-vietnam-pro": "^5.3.0",

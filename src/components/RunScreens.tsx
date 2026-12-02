@@ -34,6 +34,14 @@ export function Coins({ n, className = '' }: { n: number; className?: string }) 
  * Bản đồ chuyến đi: tầng đầu ở dưới, Boss ở trên cùng. Đường đã đi tô vàng, các lối có thể chọn nhấp nháy.
  * `onPick` có giá trị thì đang chờ chọn lối; không có thì chỉ xem.
  */
+/** Lời giới thiệu bản đồ đầu chuyến đi, theo chế độ chơi */
+function introText(battle: BattleState, depth: number) {
+  if (battle.mode.kind === 'bossrush') return '4 Boss liên tiếp, mạnh dần. Giữa hai Boss chọn điểm nghỉ hoặc cửa hàng.'
+  const base = `${depth} tầng, Boss chờ ở trên cùng. Sau mỗi điểm dừng bạn tự chọn lối đi tiếp.`
+  if (battle.mode.kind === 'daily') return `Thử thách ngày: ai cũng đi cùng bản đồ này. ${base}`
+  return base
+}
+
 export function MapView({ battle, onPick, onClose, onStart }: { battle: BattleState; onPick?: (i: number) => void; onClose?: () => void; onStart?: () => void }) {
   const { map, path, stage } = battle
   const options = onPick ? nextOptions(battle) : []
@@ -65,7 +73,7 @@ export function MapView({ battle, onPick, onClose, onStart }: { battle: BattleSt
         </div>
       </div>
       <div className="mt-1 text-xs text-dim">
-        {onStart ? `${depth} tầng, Boss chờ ở trên cùng. Sau mỗi điểm dừng bạn tự chọn lối đi tiếp.` : onPick ? 'Chạm vào một ô đang sáng để đi tiếp' : `Tầng ${stage}/${depth}`}
+        {onStart ? introText(battle, depth) : onPick ? 'Chạm vào một ô đang sáng để đi tiếp' : `Tầng ${stage}/${depth}`}
       </div>
       <div className="mt-2 min-h-0 w-full max-w-md flex-1 overflow-y-auto rounded-xl bg-black/25 ring-1 ring-white/10">
         <div className="relative mx-auto w-[min(100%,380px)]" style={{ height: H }}>

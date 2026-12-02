@@ -6,15 +6,15 @@ import Backdrop from './components/Backdrop'
 import HelpPanel from './components/HelpPanel'
 import { MapView } from './components/RunScreens'
 import { themeOf } from './three/themes'
-import type { Pet } from './game/types'
+import type { ModeKind, Pet } from './game/types'
 import { playMusic, stopMusic, syncMusicMute } from './game/music'
 import { isMuted, setMuted } from './game/sfx'
 import { useGame } from './hooks/useGame'
 
-function GameView({ pet, asc, onChangePet }: { pet: Pet; asc: number; onChangePet: () => void }) {
+function GameView({ pet, asc, mode, onChangePet }: { pet: Pet; asc: number; mode: ModeKind; onChangePet: () => void }) {
   const [help, setHelp] = useState(false)
   const [leave, setLeave] = useState(false)
-  const g = useGame(pet, help || leave, asc)
+  const g = useGame(pet, help || leave, asc, mode)
   const [muted, setMutedState] = useState(isMuted)
   const toggleMute = () => {
     setMuted(!muted)
@@ -69,13 +69,17 @@ export default function App() {
   const [pet, setPet] = useState<Pet | null>(null)
   /** bậc khó đã chọn (giữ khi quay lại màn chọn pet) */
   const [asc, setAsc] = useState(0)
+  /** chế độ chơi đã chọn (giữ khi quay lại màn chọn pet) */
+  const [mode, setMode] = useState<ModeKind>('classic')
   return pet ? (
-    <GameView key={pet.id} pet={pet} asc={asc} onChangePet={() => setPet(null)} />
+    <GameView key={pet.id + mode} pet={pet} asc={asc} mode={mode} onChangePet={() => setPet(null)} />
   ) : (
     <PetSelect
       asc={asc}
-      onPick={(p, a) => {
+      mode={mode}
+      onPick={(p, a, m) => {
         setAsc(a)
+        setMode(m)
         setPet(p)
       }}
     />

@@ -3,7 +3,8 @@ import { EVENTS, eventOf, type Outcome } from './events'
 import { RELICS, countRelic, maxStack, relicOf } from './relics'
 import { buildMap, isFight, linearMap } from './run'
 import { NO_SETUP, type RunSetup } from './meta'
-import type { Ailment, BattleState, Combatant, Element, EnemyState, EnemyTrait, FloatEvent, GemCounts, Pet, PetForm, RunMap, ShopItem, Side, Special, StageDef, StageRule } from './types'
+import { hashStr, seeded } from './rng'
+import type { Ailment, BattleState, Combatant, Element, EnemyState, EnemyTrait, FloatEvent, GemCounts, Pet, PetForm, RunMap, RunMode, ShopItem, Side, Special, StageDef, StageRule } from './types'
 
 export interface Result {
   state: BattleState
@@ -114,7 +115,16 @@ export function gainXp(s: BattleState, amount: number): Result {
 }
 
 /** Tạo ván mới trên một bản đồ (hoặc một danh sách điểm dừng đi thẳng). Tầng đầu luôn là một trận. */
-export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSetup = NO_SETUP, rand: () => number = Math.random): BattleState {
+/**
+ * Bộ số ngẫu nhiên cho một quyết định trong chuyến đi. Có seed (thử thách ngày) thì suy ra từ seed và
+ * trạng thái hiện tại, nên cùng lựa chọn sẽ cho cùng phần thưởng, cửa hàng, sự kiện; không có thì Math.random.
+ */
+export function stateRand(s: BattleState): () => number {
+  if (s.seed == null) return Math.random
+  return seeded(hashStr(`${s.seed}|${s.stage}|${s.path.join('.')}|${s.relics.join(',')}|${s.picks}|${s.coins}|${s.status}|${s.event?.id ?? ''}`))
+}
+
+export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSetup = NO_SETUP, rand: () => number = Math.random, mode: RunMode = { kind: 'classic' }, seed?: number): BattleState {
   const p = plan ?? buildMap(rand, setup.asc)
   const map: RunMap = Array.isArray(p[0]) ? (p as RunMap) : linearMap(p as StageDef[])
   const first = map[0][0]
@@ -130,6 +140,8 @@ export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSet
     coins: setup.coins,
     shop: [],
     asc: setup.asc,
+    mode,
+    seed,
     locked: setup.locked,
     tally: { kills: [], elites: 0, maxCombo: 0, megas: 0, rests: 0, coins: 0 },
     status: 'playing',
@@ -159,7 +171,14 @@ export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSet
     },
     enemy: createEnemy(first, setup.asc),
   }
-  const started = setup.startRelic ? grantRelic(s, relicPool(s, rand).find((id) => !relicOf(id)?.mechanic) ?? 'ember') : s
+  let started = setup.startRelic ? grantRelic(s, relicPool(s, rand).find((id) => !relicOf(id)?.mechanic) ?? 'ember') : s
+  for (const id of setup.relics ?? []) started = grantRelic(started, id)
+  // bắt đầu ở dạng tiến hóa cho sẵn (Boss Rush: dạng cuối)
+  if (setup.startForm) {
+    // tiến hóa bằng đúng mốc XP (bỏ qua Trí Giả), máu đầy theo dạng mới
+    const evolved = gainXp({ ...started, relics: [] }, BALANCE.evolveXp[setup.startForm - 1]).state
+    started = { ...evolved, relics: started.relics, player: { ...evolved.player, hp: evolved.player.maxHp } }
+  }
   return { ...started, turnLeft: turnTime(started, 'player') }
 }
 
@@ -170,7 +189,7 @@ export const nextOptions = (s: BattleState): number[] => s.map[s.stage - 1]?.[s.
  * Rời điểm dừng hiện tại. Vừa thắng trận thì hồi một phần máu. Chỉ có một lối đi thì vào thẳng,
  * có nhiều lối thì mở bản đồ cho người chơi chọn (status 'map').
  */
-export function nextStage(s: BattleState, rand: () => number = Math.random): BattleState {
+export function nextStage(s: BattleState, rand: () => number = stateRand(s)): BattleState {
   const cur = stageDef(s)
   const heal = cur && isFight(cur.kind) ? Math.round(s.player.maxHp * (BALANCE.stageHeal * (s.asc >= 3 ? 0.5 : 1) + 0.15 * relicN(s, 'recover'))) : 0
   const state: BattleState = {
@@ -189,7 +208,7 @@ export function nextStage(s: BattleState, rand: () => number = Math.random): Bat
 }
 
 /** Trên bản đồ: chọn lối đi sang tầng kế tiếp. */
-export function chooseNode(s: BattleState, idx: number, rand: () => number = Math.random): BattleState {
+export function chooseNode(s: BattleState, idx: number, rand: () => number = stateRand(s)): BattleState {
   if (s.status !== 'map' || !nextOptions(s).includes(idx)) return s
   return enterNode(s, idx, rand)
 }
@@ -225,8 +244,10 @@ function startFight(s: BattleState, def: StageDef): BattleState {
 /** Xu nhận khi thắng một trận (Túi Vàng cộng thêm). */
 export function coinReward(s: BattleState): number {
   const def = stageDef(s)
-  if (!def || def.kind === 'boss') return 0
-  const base = (def.kind === 'elite' ? BALANCE.coinElite : BALANCE.coinNormal) + Math.round((def.level - 1) * BALANCE.coinStep)
+  if (!def) return 0
+  // Boss giữa đường (Boss Rush) cho nhiều xu; Boss cuối thì chuyến đi đã kết thúc
+  const kindBase = def.kind === 'boss' ? Math.round(BALANCE.coinElite * 1.5) : def.kind === 'elite' ? BALANCE.coinElite : BALANCE.coinNormal
+  const base = kindBase + Math.round((def.level - 1) * BALANCE.coinStep)
   return withGreed(s, base)
 }
 const withGreed = (s: BattleState, n: number) => Math.round(n * (1 + 0.4 * relicN(s, 'greed')))
@@ -269,13 +290,13 @@ const healBy = (s: BattleState, pct: number): BattleState => ({
 })
 
 /** Sau khi hạ kẻ địch (status 'stageClear'): mở bảng chọn thưởng. Tinh anh cho chọn 2 lần. */
-export function toReward(s: BattleState, rand: () => number = Math.random): BattleState {
+export function toReward(s: BattleState, rand: () => number = stateRand(s)): BattleState {
   if (s.status !== 'stageClear') return s
   return { ...s, status: 'reward', picks: s.enemy.elite ? 2 : 1, offer: makeOffer(s, rand) }
 }
 
 /** Chọn một phần thưởng ('heal' = nghỉ ngơi hồi máu). Hết lượt chọn thì sang điểm dừng kế tiếp. */
-export function pickReward(s: BattleState, id: string, rand: () => number = Math.random): BattleState {
+export function pickReward(s: BattleState, id: string, rand: () => number = stateRand(s)): BattleState {
   if (s.status !== 'reward' || !s.offer.includes(id)) return s
   const state = id === 'heal' ? healBy(s, BALANCE.rewardHeal) : grantRelic(s, id)
   const picks = state.picks - 1
@@ -284,7 +305,7 @@ export function pickReward(s: BattleState, id: string, rand: () => number = Math
 }
 
 /** Rương báu: nhận xu và chọn 1 trong 3 vật phẩm (luôn có vật phẩm cơ chế nếu còn). */
-export function openTreasure(s: BattleState, rand: () => number = Math.random): Result {
+export function openTreasure(s: BattleState, rand: () => number = stateRand(s)): Result {
   if (s.status !== 'treasure') return { state: s, events: [] }
   const [lo, hi] = BALANCE.treasureCoins
   const coins = withGreed(s, lo + Math.floor(rand() * (hi - lo + 1)))
@@ -329,7 +350,7 @@ export function buyItem(s: BattleState, i: number): Result {
 }
 
 /** Rời cửa hàng, hoặc rời sự kiện sau khi đã có kết quả. */
-export function leaveNode(s: BattleState, rand: () => number = Math.random): BattleState {
+export function leaveNode(s: BattleState, rand: () => number = stateRand(s)): BattleState {
   if (s.status === 'shop' || (s.status === 'event' && s.event?.result)) return nextStage(s, rand)
   return s
 }
@@ -337,7 +358,7 @@ export function leaveNode(s: BattleState, rand: () => number = Math.random): Bat
 // ---- Sự kiện ----
 
 /** Chọn một lựa chọn của sự kiện: trả xu, rút kết quả theo trọng số rồi áp dụng (máu, XP, xu, vật phẩm, hoặc vào trận). */
-export function chooseEvent(s: BattleState, choice: number, rand: () => number = Math.random): Result {
+export function chooseEvent(s: BattleState, choice: number, rand: () => number = stateRand(s)): Result {
   const ev = s.event && eventOf(s.event.id)
   const c = ev?.choices[choice]
   if (s.status !== 'event' || !c || s.event?.result || s.coins < (c.cost ?? 0)) return { state: s, events: [] }
