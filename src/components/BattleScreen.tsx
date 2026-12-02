@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { canMega, canUseSkill, currentForm, nextEvolveXp, stageRule, turnTime } from '../game/combat'
 import { BALANCE, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
@@ -7,6 +7,7 @@ import type { PetRecord } from '../game/storage'
 import type { BattleState, Side } from '../game/types'
 import type { Cast, FloatText } from '../hooks/useGame'
 import ArenaScene from '../three/ArenaScene'
+import { EVOLVE_TIMING } from '../three/Fx3D'
 import { bgUrl, themeOf } from '../three/themes'
 import ElementDot from './ElementDot'
 import Icon, { type IconName } from './Icon'
@@ -55,6 +56,8 @@ interface FighterProps {
   active: boolean
   floats: FloatText[]
   badges?: React.ReactNode
+  /** khung trạng thái (để đo chỗ đặt chân nhân vật) */
+  hudRef?: React.Ref<HTMLDivElement>
   children: React.ReactNode
 }
 
@@ -70,13 +73,13 @@ function Chip({ text, tone, icon }: { text: string; tone: string; icon: IconName
 }
 
 /** Phần giao diện (HTML) của mỗi bên: tên, thanh máu/Nộ/đồng hồ và chữ sát thương nổi. Nhân vật 3D vẽ ở lớp phía sau. */
-function Fighter({ name, el, side, active, floats, badges, children }: FighterProps) {
+function Fighter({ name, el, side, active, floats, badges, hudRef, children }: FighterProps) {
   return (
     <div className={`relative flex w-[38%] max-w-[230px] flex-col items-center gap-1 transition-[opacity,filter] duration-300 lg:max-w-[300px] ${side === 'left' ? 'ml-[max(8px,calc(14%-min(18%,var(--half))))]' : 'mr-[max(8px,calc(14%-min(18%,var(--half))))]'} ${active ? '' : 'opacity-80 saturate-50'}`}>
       {badges && <div className="flex flex-wrap justify-center gap-1">{badges}</div>}
       {/* chỗ trống để nhân vật 3D hiện ra phía sau */}
       <div className="h-[clamp(80px,19dvh,140px)] w-full lg:h-[clamp(140px,22dvh,210px)]" />
-      <div className="relative w-full">
+      <div ref={hudRef} className="relative w-full">
       <div data-el={el} className={`hud-plate relative w-full px-2.5 pb-2 pt-1.5 lg:px-3.5 lg:pb-2.5 ${active ? 'brightness-110' : ''}`}>
         <div className="mb-1 flex items-center gap-1.5 font-display text-[11px] leading-tight lg:text-base">
           {active && <span className="text-[var(--f1)]">▶</span>}
@@ -93,6 +96,107 @@ function Fighter({ name, el, side, active, floats, badges, children }: FighterPr
             {f.text}
           </span>
         ))}
+      </div>
+    </div>
+  )
+}
+
+/** Khoảng hở (px) giữa chân nhân vật và đỉnh khung trạng thái */
+const FEET_GAP = 10
+
+/**
+ * Đo khoảng cách từ đáy khung chiến đấu tới đỉnh khung trạng thái cao hơn trong hai bên,
+ * để camera đặt chân nhân vật ngay phía trên (khung trạng thái không che hình).
+ */
+function useFeetOffset() {
+  const root = useRef<HTMLDivElement>(null)
+  const left = useRef<HTMLDivElement>(null)
+  const right = useRef<HTMLDivElement>(null)
+  const [feet, setFeet] = useState<number | undefined>(undefined)
+  useLayoutEffect(() => {
+    const els = [root.current, left.current, right.current]
+    if (els.some((e) => !e)) return
+    const measure = () => {
+      const bottom = root.current!.getBoundingClientRect().bottom
+      const top = Math.min(left.current!.getBoundingClientRect().top, right.current!.getBoundingClientRect().top)
+      const v = Math.round(bottom - top + FEET_GAP)
+      setFeet((cur) => (cur !== undefined && Math.abs(cur - v) < 3 ? cur : v))
+    }
+    measure()
+    const ro = new ResizeObserver(measure)
+    els.forEach((e) => ro.observe(e!))
+    // hàng chứa hai bên co lại khi có thêm hàng vật phẩm bên dưới: khung trạng thái bị đẩy lên dù không đổi kích thước
+    const row = left.current!.closest('[data-fighters]')
+    if (row) ro.observe(row)
+    return () => ro.disconnect()
+  }, [])
+  return { root, left, right, feet }
+}
+
+interface EvoInfo {
+  key: number
+  side: Side
+  from: string
+  to: string
+  el: string
+  form: number
+  max: number
+}
+
+/**
+ * Theo dõi tiến hóa thường của hai bên; trả về thông tin để hiện biểu ngữ đúng lúc chớp sáng (đỉnh hiệu ứng 3D).
+ * Đổi màn (kẻ địch mới) không tính là tiến hóa.
+ */
+function useEvolveBanner(battle: BattleState): { info: EvoInfo | null; hold: Partial<Record<Side, string>> } {
+  const [info, setInfo] = useState<EvoInfo | null>(null)
+  // tên cũ giữ nguyên trên thanh trạng thái cho tới lúc chớp sáng (không lộ kết quả khi đang gồng)
+  const [hold, setHold] = useState<Partial<Record<Side, string>>>({})
+  const prev = useRef({ form: battle.form, foeForm: battle.enemy.form, foeName: battle.enemy.name, stage: battle.stage })
+  const counter = useRef(0)
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([])
+  useEffect(() => () => timers.current.forEach(clearTimeout), [])
+  useEffect(() => {
+    const p = prev.current
+    const { pet, form, enemy, stage } = battle
+    let next: Omit<EvoInfo, 'key'> | null = null
+    if (form > p.form) next = { side: 'player', from: pet.forms[p.form].name, to: pet.forms[form].name, el: pet.element, form, max: pet.forms.length }
+    else if (stage === p.stage && enemy.form > p.foeForm)
+      next = { side: 'enemy', from: p.foeName, to: enemy.name, el: enemy.boss ? 'boss' : enemy.element, form: enemy.form, max: BALANCE.enemyEvolveXp.length + 1 }
+    prev.current = { form, foeForm: enemy.form, foeName: enemy.name, stage }
+    if (!next) return
+    const key = ++counter.current
+    const shown = next
+    setHold((h) => ({ ...h, [shown.side]: shown.from }))
+    timers.current.push(
+      setTimeout(() => {
+        setInfo({ ...shown, key })
+        setHold((h) => ({ ...h, [shown.side]: undefined }))
+      }, EVOLVE_TIMING.evo.peak * 1000 - 60),
+    )
+    timers.current.push(setTimeout(() => setInfo((cur) => (cur?.key === key ? null : cur)), (EVOLVE_TIMING.evo.peak + 2.3) * 1000))
+  }, [battle.form, battle.enemy.form, battle.stage]) // eslint-disable-line react-hooks/exhaustive-deps
+  return { info, hold }
+}
+
+/** Biểu ngữ tiến hóa: chớp sáng màu hệ phủ màn, dải nghiêng "TIẾN HÓA" + tên mới, và hàng lá bài đánh dấu dạng hiện tại. */
+function EvolveBanner({ info }: { info: EvoInfo }) {
+  const foe = info.side === 'enemy'
+  return (
+    <div data-el={info.el} className="pointer-events-none absolute inset-0 z-30">
+      <div className="evo-flash absolute inset-0 [background:radial-gradient(circle_at_var(--evo-x)_62%,#fff,color-mix(in_srgb,var(--f1)_70%,transparent)_30%,transparent_70%)]" style={{ '--evo-x': foe ? '78%' : '22%' } as React.CSSProperties} />
+      <div className="evo-banner absolute inset-x-0 top-[20%] flex flex-col items-center gap-1.5">
+        <div className="banner-band px-12 py-2 [background:linear-gradient(90deg,transparent,color-mix(in_srgb,var(--f2)_60%,transparent)_15%,color-mix(in_srgb,var(--f3)_70%,transparent)_85%,transparent)]">
+          <span className="flex-col items-center leading-none">
+            <span className={`font-display text-[11px] tracking-[.35em] lg:text-sm ${foe ? 'text-[#ff8a9a]' : 'text-[var(--f1)]'}`}>{foe ? 'KẺ ĐỊCH TIẾN HÓA' : 'TIẾN HÓA'}</span>
+            <span className="foil-text mt-1 font-display text-3xl [filter:drop-shadow(0_3px_0_#000)] lg:text-5xl">{info.to}</span>
+          </span>
+        </div>
+        {info.from !== info.to && <div className="text-xs font-semibold text-white/90 [text-shadow:0_1px_3px_#000] lg:text-sm">{info.from} › {info.to}</div>}
+        <div className="flex gap-1.5">
+          {Array.from({ length: info.max }, (_, i) => (
+            <span key={i} className={`evo-pip aspect-[63/88] w-3.5 rounded-[3px] lg:w-4 ${i <= info.form ? '[background:linear-gradient(135deg,var(--f1),var(--f2)_50%,var(--f3))] shadow-[0_0_8px_var(--f2)]' : 'bg-night/70 ring-1 ring-white/25'}`} style={{ animationDelay: `${0.25 + i * 0.12}s` }} />
+          ))}
+        </div>
       </div>
     </div>
   )
@@ -139,12 +243,16 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
   const relicCounts = [...new Set(battle.relics)].map((id) => ({ id, n: battle.relics.filter((r) => r === id).length }))
   const playing = status === 'playing'
   const theme = themeOf(stage)
+  const { info: evo, hold } = useEvolveBanner(battle)
+  const lay = useFeetOffset()
   return (
     <div
+      ref={lay.root}
       className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pt-2 lg:rounded-2xl lg:px-6 lg:pt-4 lg:shadow-2xl lg:ring-2 lg:ring-violet/40 ${shaking ? 'animate-shake' : ''}`}
       style={{ background: `url(${bgUrl(theme)}) center bottom / cover no-repeat, ${theme.skyMid}` }}
     >
-      <ArenaScene battle={battle} hitFlash={hitFlash} attacker={attacker} cast={cast} megaFx={megaFx} />
+      <ArenaScene battle={battle} hitFlash={hitFlash} attacker={attacker} cast={cast} megaFx={megaFx} feetFromBottom={lay.feet} />
+      {evo && <EvolveBanner key={evo.key} info={evo} />}
       {megaFx != null && (
         <div key={megaFx} className="pointer-events-none absolute inset-0 z-30">
           <div className="mega-glow absolute inset-0" />
@@ -205,7 +313,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         </div>
       )}
 
-      <div className="relative z-10 flex flex-1 items-end justify-between gap-2 pb-2 [--half:110px] lg:[--half:150px]">
+      <div data-fighters className="relative z-10 flex flex-1 items-end justify-between gap-2 pb-2 [--half:110px] lg:[--half:150px]">
         {playing && (
           <div key={battle.turnNo} className="turn-banner pointer-events-none absolute inset-x-0 top-[8%] z-30 flex justify-center">
             <span className={`banner-band px-10 py-2 font-display text-lg lg:text-2xl ${battle.turn === 'player' ? 'bg-[linear-gradient(90deg,transparent,rgba(70,211,255,.35)_15%,rgba(70,211,255,.35)_85%,transparent)]' : 'bg-[linear-gradient(90deg,transparent,rgba(255,61,110,.4)_15%,rgba(255,61,110,.4)_85%,transparent)]'}`}>
@@ -225,10 +333,11 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         )}
         <Fighter
           side="left"
+          hudRef={lay.left}
           el={battle.pet.element}
           name={
             <>
-              <ElementDot element={battle.pet.element} size={16} /> {player.name}
+              <ElementDot element={battle.pet.element} size={16} /> {hold.player ?? player.name}
             </>
           }
           active={playing && battle.turn === 'player'} floats={floats.filter((f) => f.side === 'player')}
@@ -245,10 +354,11 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         </Fighter>
         <Fighter
           side="right"
+          hudRef={lay.right}
           el={enemy.boss ? 'boss' : enemy.element}
           name={
             <>
-              <ElementDot element={enemy.element} size={16} /> {enemy.name}
+              <ElementDot element={enemy.element} size={16} /> {hold.enemy ?? enemy.name}
               {enemy.stunned && <Icon name="star" size={14} className="ml-1 text-foil-1" />}
             </>
           }

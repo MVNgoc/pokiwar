@@ -224,6 +224,21 @@ body { font-family: var(--font-sans); color: #eef0ff; }
 }
 .mega-title { animation: mega-title 2.3s cubic-bezier(.2, .8, .3, 1) forwards; }
 
+/* Tiến hóa thường: chớp sáng màu hệ, biểu ngữ bật vào rồi tan, lá bài dạng lần lượt sáng lên */
+@keyframes evo-flash { 0% { opacity: .6; } 100% { opacity: 0; } }
+.evo-flash { animation: evo-flash .7s ease-out forwards; }
+@keyframes evo-banner {
+  0% { opacity: 0; scale: .55; translate: 0 12px; }
+  12% { opacity: 1; scale: 1.12; translate: 0 0; }
+  20% { scale: 1; }
+  82% { opacity: 1; }
+  100% { opacity: 0; translate: 0 -10px; }
+}
+.evo-banner { animation: evo-banner 2.3s cubic-bezier(.2, .8, .3, 1) forwards; }
+@keyframes evo-pip { 0% { scale: 0; } 60% { scale: 1.35; } 100% { scale: 1; } }
+.evo-pip { animation: evo-pip .35s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .evo-banner, .evo-pip, .evo-flash { animation: none; } .evo-flash { opacity: 0; } }
+
 /* Mây nền: khối mờ bầu bĩnh trôi ngang chậm */
 @keyframes cloud-drift { from { translate: -30vw 0; } to { translate: 130vw 0; } }
 .cloud {

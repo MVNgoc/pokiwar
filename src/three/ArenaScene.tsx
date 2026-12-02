@@ -7,7 +7,7 @@ import type { Cast } from '../hooks/useGame'
 import { GEM_COLOR } from './gems'
 import Creature from './Creature'
 import { CharacterLights, Platform } from './SceneLights'
-import FxLayer, { EVOLVE_TIMING, MegaEvolveFx } from './Fx3D'
+import FxLayer, { EVOLVE_TIMING, EvolveFx3D, MegaEvolveFx } from './Fx3D'
 import { loadCharacter } from './loadCharacter'
 import Scenery from './Scenery'
 import { themeOf } from './themes'
@@ -19,6 +19,8 @@ interface Props {
   cast: Cast | null
   /** đang phát hoạt ảnh tiến hóa Mega (id lượt) */
   megaFx?: number | null
+  /** khoảng cách (px) từ chân nhân vật tới đáy khung; BattleScreen đo theo đỉnh khung trạng thái để không bị che */
+  feetFromBottom?: number
 }
 
 /** khoảng cách mỗi bên so với tâm, theo tỉ lệ chiều rộng khung (HUD ở BattleScreen căn theo cùng số này) */
@@ -27,11 +29,11 @@ const FOV = 34
 const CAM_DIST = 8.2
 /** Chiều rộng cảnh tối thiểu hiển thị tại mặt phẳng nhân vật (đơn vị thế giới) */
 const MIN_WIDTH = 7.4
-/** Khoảng cách (px) từ chân bục tới đáy khung: giữ nhân vật đứng ngay trên thanh máu dù khung cao hay thấp. */
+/** Khoảng cách mặc định (px) từ chân bục tới đáy khung, dùng khi chưa đo được khung trạng thái. */
 const FEET_FROM_BOTTOM = 118
 
 /** Đặt camera sao cho chân nhân vật luôn cách đáy khung một đoạn cố định; khung càng cao thì càng lộ nhiều ngoại cảnh phía trên. */
-function CameraRig() {
+function CameraRig({ feet }: { feet: number }) {
   const size = useThree((s) => s.size)
   const camera = useThree((s) => s.camera)
   useEffect(() => {
@@ -39,10 +41,10 @@ function CameraRig() {
     // khung hẹp (cao hơn rộng): lùi camera ra để hai bục luôn đủ chỗ đứng cạnh nhau
     const dist = Math.max(CAM_DIST, MIN_WIDTH / (2 * tan * (size.width / size.height)))
     const h = tan * dist
-    const look = h - (2 * h * FEET_FROM_BOTTOM) / size.height
+    const look = h - (2 * h * Math.min(feet, size.height * 0.6)) / size.height
     camera.position.set(0, look + 0.65, dist)
     camera.lookAt(0, look, 0)
-  }, [size.width, size.height, camera])
+  }, [size.width, size.height, camera, feet])
   return null
 }
 
@@ -96,6 +98,10 @@ function Stage({ battle, hitFlash, attacker, cast, megaFx }: Props) {
     const m = megaSpriteId(battle.pet.forms[battle.pet.forms.length - 1].id)
     if (m) void loadCharacter(m, true)
   }, [battle.pet])
+  // tải sẵn hình các dạng tiến hóa của pet để lúc đổi hình (đỉnh chớp sáng) không bị trống
+  useEffect(() => {
+    for (const f of battle.pet.forms) void loadCharacter(f.id)
+  }, [battle.pet])
   // tải sẵn hình các dạng tiến hóa của kẻ địch đang đấu
   useEffect(() => {
     for (const id of enemy.evoIds) void loadCharacter(id)
@@ -119,6 +125,7 @@ function Stage({ battle, hitFlash, attacker, cast, megaFx }: Props) {
         mega={battle.mega > 0}
         megaSprite={!!megaId}
         charging={(megaFx != null && battle.mega === 0) || petEvo.charging}
+        chargeKind={petEvo.charging ? 'evo' : 'mega'}
         skipEnter={megaToggled || petEvo.fx != null}
       />
       <Creature
@@ -132,10 +139,11 @@ function Stage({ battle, hitFlash, attacker, cast, megaFx }: Props) {
         enterKey={`${foeEvo.shown.id}-${stage}-${foeEvo.shown.form}`}
         evolved={foeEvo.shown.form > 0}
         charging={foeEvo.charging}
+        chargeKind="evo"
         skipEnter={foeEvo.fx != null}
       />
-      {petEvo.fx != null && <MegaEvolveFx key={`p${petEvo.fx}`} x={-x} variant="evo" />}
-      {foeEvo.fx != null && <MegaEvolveFx key={`e${foeEvo.fx}`} x={x} variant="evo" />}
+      {petEvo.fx != null && <EvolveFx3D key={`p${petEvo.fx}`} x={-x} color={GEM_COLOR[battle.pet.element]} tier={battle.form} />}
+      {foeEvo.fx != null && <EvolveFx3D key={`e${foeEvo.fx}`} x={x} color={GEM_COLOR[enemy.element]} tier={enemy.form} />}
       {megaFx != null && <MegaEvolveFx key={megaFx} x={-x} />}
       {cast && <FxLayer key={cast.id} cast={cast} playerX={-x} enemyX={x} />}
     </>
@@ -153,7 +161,7 @@ export default function ArenaScene(props: Props) {
       gl={{ alpha: true, antialias: true }}
       camera={{ fov: FOV, position: [0, 1.5, CAM_DIST] }}
     >
-      <CameraRig />
+      <CameraRig feet={props.feetFromBottom ?? FEET_FROM_BOTTOM} />
       <CharacterLights />
       <Suspense fallback={null}>
         <Stage {...props} />
