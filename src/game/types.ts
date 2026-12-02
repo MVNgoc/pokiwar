@@ -89,6 +89,8 @@ export interface EnemyState extends Combatant {
   windupDmg: number
   /** đã cuồng nộ (chỉ một lần) */
   enraged: boolean
+  /** số lượt (của chính nó) kẻ địch không nạp được Nộ: Mega hệ Mộc khoá Nộ */
+  rageLock: number
   /** dạng tiến hóa hiện tại (0, 1, 2) và XP tích lũy trong trận (từ ngọc xếp được và theo thời gian) */
   form: number
   xp: number

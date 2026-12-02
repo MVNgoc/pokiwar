@@ -438,6 +438,62 @@ function Stars({ t0, at, ms, pos, color }: { t0: number; at: number; ms: number;
   )
 }
 
+/**
+ * Vòng sóng cầu vồng của chiêu Mega: vài vòng nối nhau nở rộng và đổi màu (cùng bảng màu với hoạt ảnh
+ * tiến hóa Mega), kèm đốm sáng lấp lánh xoay quanh.
+ */
+function MegaRing({ t0, at, pos, size = 1, rings = 3 }: { t0: number; at: number; pos: Vec3; size?: number; rings?: number }) {
+  const ring = ringTex()
+  const spark = sparkTex()
+  const refs = useRef<(THREE.Sprite | null)[]>([])
+  const sparks = useRef<(THREE.Sprite | null)[]>([])
+  const N = 10
+  useFrame(() => {
+    const t = since(t0, at)
+    const c = new THREE.Color()
+    refs.current.forEach((sp, i) => {
+      if (!sp) return
+      const k = clamp01((t - i * 0.12) / 0.6)
+      const on = t >= i * 0.12 && k < 1
+      sp.visible = on
+      if (!on) return
+      const sc = size * (0.4 + easeOutCubic(k) * 2.6)
+      sp.scale.set(sc, sc, 1)
+      c.setHSL((t * 0.9 + i / rings) % 1, 1, 0.68)
+      sp.material.color.copy(c)
+      sp.material.opacity = 1 - k
+    })
+    sparks.current.forEach((sp, i) => {
+      if (!sp) return
+      const k = clamp01(t / 0.75)
+      sp.visible = t >= 0 && k < 1
+      if (!sp.visible) return
+      const a = (i / N) * Math.PI * 2 + t * 4
+      const r = size * (0.3 + easeOutCubic(k) * 1.3)
+      sp.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.8, 0.05)
+      const sc = size * 0.32 * (1 - k * 0.6)
+      sp.scale.set(sc, sc, 1)
+      c.setHSL((i / N + t) % 1, 1, 0.75)
+      sp.material.color.copy(c)
+      sp.material.opacity = 1 - k
+    })
+  })
+  return (
+    <group position={pos}>
+      {Array.from({ length: rings }, (_, i) => (
+        <sprite key={i} ref={(el) => void (refs.current[i] = el)} visible={false}>
+          <spriteMaterial map={ring} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+        </sprite>
+      ))}
+      {Array.from({ length: N }, (_, i) => (
+        <sprite key={`s${i}`} ref={(el) => void (sparks.current[i] = el)} visible={false}>
+          <spriteMaterial map={spark} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+        </sprite>
+      ))}
+    </group>
+  )
+}
+
 /** Lớp hiệu ứng kỹ năng 3D, bám theo kịch bản trong fxPlans. Remount (key = cast.id) để phát lại từ đầu. */
 export default function FxLayer({ cast, playerX, enemyX }: { cast: Cast; playerX: number; enemyX: number }) {
   const t0 = useMemo(() => performance.now(), [])
@@ -459,6 +515,13 @@ export default function FxLayer({ cast, playerX, enemyX }: { cast: Cast; playerX
       { kind: 'sprite', at: FLIGHT_MS + 140, on: 'foe', name: 'shine', size: 2.8, ms: 600, spin: 1 } as FxEvent,
       { kind: 'burst', at: FLIGHT_MS, on: 'foe', color: '#ffe27a', count: 24 } as FxEvent,
     ] : []),
+    // Chiêu Mega: vòng cầu vồng tụ lực quanh pet, sóng cầu vồng lớn và mưa tia hồng tím khi trúng
+    ...(cast.mega ? [
+      { kind: 'megaring', at: 0, on: 'self', size: 0.9, rings: 2 } as FxEvent,
+      { kind: 'megaring', at: FLIGHT_MS, on: 'foe', size: 1.5, rings: 3 } as FxEvent,
+      { kind: 'burst', at: FLIGHT_MS + 40, on: 'foe', color: '#ff6ad5', count: 22 } as FxEvent,
+      { kind: 'burst', at: FLIGHT_MS + 120, on: 'foe', color: '#94d0ff', count: 18, up: true } as FxEvent,
+    ] : []),
   ] : []
   return (
     <group>
@@ -468,6 +531,8 @@ export default function FxLayer({ cast, playerX, enemyX }: { cast: Cast; playerX
       {[...plan.events.map((e) => (e.kind === 'sprite' || e.kind === 'beam') && e.size ? { ...e, size: e.size * k } : e), ...extra].map((e: FxEvent, i) => {
         const pos = at(e.on)
         switch (e.kind) {
+          case 'megaring':
+            return <MegaRing key={i} t0={t0} at={e.at} pos={pos} size={e.size} rings={e.rings} />
           case 'burst':
             return <Burst key={i} t0={t0} at={e.at} pos={pos} color={e.color} count={e.count} up={e.up} />
           case 'slash':

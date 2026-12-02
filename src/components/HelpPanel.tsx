@@ -87,6 +87,7 @@ export default function HelpPanel({ onClose, inBattle = false }: { onClose: () =
         <Section title="Mega">
           <li>Khi pet đạt dạng cuối, nút MEGA xuất hiện cạnh nút kỹ năng. Bấm khi đầy Nộ (tốn hết Nộ, không tốn lượt đi).</li>
           <li>Trong {BALANCE.megaTurns} lượt: ngọc mạnh x{BALANCE.megaPower}, nạp Nộ x{BALANCE.megaRage}, kỹ năng mạnh x{BALANCE.megaSkill}. Hồi {Math.round(BALANCE.megaHeal * 100)}% máu và +{BALANCE.megaShield} giáp ngay khi kích hoạt.</li>
+          <li>Lúc Mega, kỹ năng thành <b>Mega · tên chiêu</b> (nút đổi sang nền cầu vồng): sát thương, hồi máu và giáp đều x1.5. Riêng hệ Mộc còn <b>khoá Nộ</b>: kẻ địch bị choáng và không nạp được Nộ ở lượt kế tiếp của nó.</li>
           <li>Mỗi trận chỉ Mega được một lần. Cân nhắc dùng Nộ cho Mega hay cho kỹ năng.</li>
         </Section>
 

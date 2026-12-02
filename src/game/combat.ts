@@ -69,6 +69,7 @@ export function createEnemy(def: StageDef, asc = 0): EnemyState {
     winding: 0,
     windupDmg: 0,
     enraged: false,
+    rageLock: 0,
     form: 0,
     xp: 0,
     evoIds: base.evo ?? [],
@@ -514,7 +515,8 @@ export function applyGems(s: BattleState, side: Side, rawGems: GemCounts, combo:
   const own = rawGems[me.element]
   const others = Object.values(rawGems).reduce((a, b) => a + b, 0) - own
   const fury = combo >= 3 ? 5 * rel('fury') : 0
-  const rage = Math.round((own * BALANCE.ownRage + others * BALANCE.otherRage) * m * (me.rageMul ?? 1) * (1 + 0.25 * rel('focus')) * (mine && s.mega > 0 ? BALANCE.megaRage : 1)) + fury
+  const locked = !mine && (me as EnemyState).rageLock > 0
+  const rage = locked ? 0 : Math.round((own * BALANCE.ownRage + others * BALANCE.otherRage) * m * (me.rageMul ?? 1) * (1 + 0.25 * rel('focus')) * (mine && s.mega > 0 ? BALANCE.megaRage : 1)) + fury
   if (rage > 0) {
     me.rage = clamp(me.rage + rage, 0, me.maxRage)
     events.push({ side, text: `+${rage} Nộ`, kind: 'rage' })
@@ -553,16 +555,37 @@ export const canUseSkill = (s: BattleState) => s.status === 'playing' && s.turn 
 /** Kẻ địch tung chiêu khi đầy Nộ và đã tụ lực đủ lượt. */
 export const canEnemyCast = (s: BattleState) => s.status === 'playing' && s.turn === 'enemy' && s.enemy.rage >= s.enemy.maxRage && s.enemy.winding >= s.enemy.windupNeed
 
+/** Hệ số Mega cho chiêu (sát thương, hồi máu, giáp); 1 khi không ở dạng Mega. */
+const megaSkillMul = (s: BattleState) => (s.mega > 0 ? BALANCE.megaSkill : 1)
+
+/**
+ * Chiêu hiện tại như người chơi thấy: dạng Mega đổi tên ("Mega · …"), các con số nhân hệ số Mega,
+ * Mega hệ Mộc thêm khoá Nộ kẻ địch. Dùng cho nút kỹ năng và chữ nổi.
+ */
+export function skillInfo(s: BattleState): { name: string; desc: string; mega: boolean } {
+  const k = currentForm(s).skill
+  const mega = s.mega > 0
+  const mul = megaSkillMul(s)
+  const parts: string[] = []
+  if (k.damage) parts.push(`Gây ${Math.round(k.damage * mul * (1 + 0.3 * relicN(s, 'might')))} sát thương${(k.hits ?? 1) > 1 ? ` x${k.hits}` : ''}`)
+  if (k.stun) parts.push('kẻ địch mất 1 lượt')
+  if (k.healPct) parts.push(`hồi ${Math.round(k.healPct * mul * 100)}% HP`)
+  if (k.shield) parts.push(`+${Math.round(k.shield * mul)} giáp`)
+  if (mega && k.stun) parts.push(`khoá Nộ kẻ địch ${BALANCE.megaRageLock} lượt`)
+  return { name: mega ? `Mega · ${k.name}` : k.name, desc: parts.join(', '), mega }
+}
+
 export function useSkill(s: BattleState): Result {
   if (!canUseSkill(s)) return { state: s, events: [] }
   const k = currentForm(s).skill
+  const mul = megaSkillMul(s)
   const events: FloatEvent[] = []
   const enemy = { ...s.enemy }
   const player = { ...s.player, rage: 0 }
 
   if (k.damage) {
     const mu = sideMatchup(s, 'player')
-    const dmg = Math.round(k.damage * mu * (1 + 0.3 * relicN(s, 'might')) * (s.mega > 0 ? BALANCE.megaSkill : 1))
+    const dmg = Math.round(k.damage * mu * (1 + 0.3 * relicN(s, 'might')) * mul)
     for (let i = 0; i < (k.hits ?? 1); i++) {
       const dm = dealDamage(enemy, dmg)
       events.push(...damageEvents('enemy', dm, 'skill'), ...windupHit(enemy, dm.lost))
@@ -570,17 +593,23 @@ export function useSkill(s: BattleState): Result {
     events.push(...matchupEvent('enemy', mu))
   }
   if (k.healPct) {
-    const heal = Math.round(player.maxHp * k.healPct)
+    const heal = Math.round(player.maxHp * k.healPct * mul)
     player.hp = Math.min(player.maxHp, player.hp + heal)
     events.push({ side: 'player', text: `+${heal}`, kind: 'heal' })
   }
   if (k.shield) {
-    player.shield = Math.min(BALANCE.maxShield + 10 * relicN(s, 'bulwark'), player.shield + k.shield)
-    events.push({ side: 'player', text: `+${k.shield} Giáp`, kind: 'shield' })
+    const sh = Math.round(k.shield * mul)
+    player.shield = Math.min(BALANCE.maxShield + 10 * relicN(s, 'bulwark'), player.shield + sh)
+    events.push({ side: 'player', text: `+${sh} Giáp`, kind: 'shield' })
   }
   if (k.stun) {
     enemy.stunned = true
     events.push({ side: 'enemy', text: 'Choáng!', kind: 'combo' }, ...cancelWindup(enemy))
+    // Mega hệ Mộc: dây leo trói luôn nguồn Nộ, kẻ địch không nạp được Nộ ở lượt kế tiếp của nó
+    if (s.mega > 0) {
+      enemy.rageLock = Math.max(enemy.rageLock, BALANCE.megaRageLock)
+      events.push({ side: 'enemy', text: 'Khoá Nộ!', kind: 'combo' })
+    }
   }
   return finalize({ ...s, player, enemy }, events)
 }
@@ -690,6 +719,7 @@ export function passTurn(s: BattleState): Result {
   if (s.status !== 'playing') return { state: s, events: [] }
   const events: FloatEvent[] = []
   let state: BattleState = s
+  if (s.turn === 'enemy' && s.enemy.rageLock > 0) state = { ...state, enemy: { ...state.enemy, rageLock: state.enemy.rageLock - 1 } }
   if (s.turn === 'player') {
     const a = s.ailments
     const megaLeft = Math.max(0, s.mega - 1)

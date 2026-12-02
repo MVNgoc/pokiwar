@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { canMega, canUseSkill, currentForm, nextEvolveXp, stageRule, turnTime } from '../game/combat'
+import { canMega, canUseSkill, nextEvolveXp, skillInfo, stageRule, turnTime } from '../game/combat'
 import { BALANCE, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
 import { NODE_INFO, RULE_INFO, ruleText } from '../game/run'
@@ -271,6 +271,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
   const { player, enemy, stage, score, status } = battle
   const ready = canUseSkill(battle) && !busy
   const megaReady = canMega(battle) && !busy
+  const skill = skillInfo(battle)
   const finalForm = battle.form === battle.pet.forms.length - 1
   const turnInfo = { pct: (battle.turnLeft / turnTime(battle, battle.turn)) * 100, secs: Math.ceil(battle.turnLeft / 1000) }
   const total = battle.map.length
@@ -423,6 +424,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
             enemy.winding > 0 && (
               <Chip key="wind" icon="warn" tone="animate-pulse bg-red-600" label={`Tụ lực ${enemy.winding}/${enemy.windupNeed}`} text={`Tụ lực ${enemy.winding}/${enemy.windupNeed}: sắp tung ${enemy.skill.name}. Gây đủ 20% máu tối đa của nó hoặc làm nó choáng để ngắt chiêu.`} />
             ),
+            enemy.rageLock > 0 && <Chip key="ragelock" icon="lock" tone="bg-emerald-700" short={enemy.rageLock} text={`Khoá Nộ: không nạp được Nộ trong ${enemy.rageLock} lượt tới của nó`} />,
             enemy.elite && <Chip key="elite" icon="skull" tone="bg-amber-700" text="Tinh anh: mạnh hơn, thắng được chọn 2 phần thưởng" />,
             enemy.form > 0 && <Chip key="evo" icon="star" tone="bg-fuchsia-700" short={`${enemy.form}/${BALANCE.enemyEvolveXp.length}`} text={`Đã tiến hóa ${enemy.form}/${BALANCE.enemyEvolveXp.length} lần`} />,
             enemy.traits.includes('armor') && <Chip key="armor" icon="shield" tone="bg-sky-800" text="Giáp: tự dựng giáp mỗi lượt" />,
@@ -466,9 +468,10 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         onClick={onSkill}
         disabled={!ready}
         data-el={battle.pet.element}
-        className={`btn-skill py-2.5 pl-4 pr-7 text-sm lg:text-base ${ready ? 'ready animate-ready' : ''}`}
+        title={`${skill.name}: ${skill.desc}`}
+        className={`btn-skill py-2.5 pl-4 pr-7 text-sm lg:text-base ${ready ? 'ready animate-ready' : ''} ${skill.mega ? 'mega' : ''}`}
       >
-        <ElementDot element={battle.pet.element} size={16} /> {currentForm(battle).skill.name}
+        {skill.mega ? <Icon name="star" size={15} /> : <ElementDot element={battle.pet.element} size={16} />} {skill.name}
       </button>
         {finalForm && (
           <button

@@ -4,6 +4,8 @@ export const FLIGHT_MS = 450
 
 export type FxEvent =
   | { kind: 'burst'; at: number; on: 'self' | 'foe'; color: string; up?: boolean; count?: number }
+  /** vòng sóng cầu vồng (chiêu tung ra lúc Mega) */
+  | { kind: 'megaring'; at: number; on: 'self' | 'foe'; size?: number; rings?: number }
   | { kind: 'slash'; at: number; on: 'foe'; color: string }
   | { kind: 'bubble'; at: number; on: 'self'; color: string }
   | { kind: 'dome'; at: number; on: 'self' | 'foe'; color: string }

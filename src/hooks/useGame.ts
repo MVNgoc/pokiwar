@@ -49,6 +49,8 @@ export interface Cast {
   offensive: boolean
   /** cấp tiến hoá của người tung (0 = dạng gốc, 1, 2): hiệu ứng to và rực hơn theo cấp */
   tier?: number
+  /** chiêu tung ra lúc đang Mega: thêm hiệu ứng cầu vồng riêng */
+  mega?: boolean
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -307,7 +309,7 @@ export function useGame(pet: Pet, paused = false, asc = 0) {
     setBusyBoth(true)
     const offensive = !!cur.pet.skill.damage
     const id = floatId.current++
-    setCast({ id, fxId: [currentForm(cur).id, cur.pet.id].find((k) => FX_PLANS[k]) ?? `pet-${cur.pet.element}`, side: 'player', offensive, tier: cur.form + (cur.mega > 0 ? 1 : 0) })
+    setCast({ id, fxId: [currentForm(cur).id, cur.pet.id].find((k) => FX_PLANS[k]) ?? `pet-${cur.pet.element}`, side: 'player', offensive, tier: cur.form + (cur.mega > 0 ? 1 : 0), mega: cur.mega > 0 })
     play('skill')
     if (offensive) flashAttack('player')
     setTimeout(() => setCast((c) => (c?.id === id ? null : c)), 1500)

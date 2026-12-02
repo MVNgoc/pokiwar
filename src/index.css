@@ -124,6 +124,11 @@ body { font-family: var(--font-sans); color: #eef0ff; }
   background: linear-gradient(100deg, transparent 30%, rgba(255, 255, 255, .6) 50%, transparent 70%); background-size: 250% 100%;
   animation: foil 1.8s linear infinite;
 }
+/* Nút kỹ năng lúc đang Mega: nền cầu vồng chạy giống nút Mega */
+.btn-skill.mega {
+  background: linear-gradient(90deg, #ff6ad5, #c774e8, #ad8cff, #8795e8, #94d0ff, #ff6ad5); background-size: 300% 100%;
+  animation: foil 3s linear infinite; text-shadow: 0 2px 0 rgba(60, 0, 80, .5);
+}
 .btn-mega {
   font-family: var(--font-display); color: #fff; text-shadow: 0 2px 0 rgba(60, 0, 80, .5); border-radius: 999px;
   background: linear-gradient(90deg, #ff6ad5, #c774e8, #ad8cff, #8795e8, #94d0ff, #ff6ad5); background-size: 300% 100%;
@@ -156,7 +161,7 @@ body { font-family: var(--font-sans); color: #eef0ff; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .foil-text, .holo.idle .holo-shine, .btn-skill.ready::after, .btn-mega.ready, .btn-mega.on, .bar-rage.full { animation: none; }
+  .foil-text, .holo.idle .holo-shine, .btn-skill.ready::after, .btn-skill.mega, .btn-mega.ready, .btn-mega.on, .bar-rage.full { animation: none; }
   .flip-card { transition: none; }
 }
 

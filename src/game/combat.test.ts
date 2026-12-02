@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { chooseEnemyMove } from './ai'
 import { BALANCE, BOSSES, COUNTER, ELEMENTS, ENEMIES } from './constants'
-import { activateMega, boardOpts, buyItem, canMega, applyGems, canEnemyCast, chargeWindup, chooseEvent, chooseNode, chooseRest, coinReward, currentForm, enemyUpkeep, gainXp, canUseSkill, createBattle, createEnemy, enemyCastSkill, leaveNode, matchup, nextOptions, nextStage, openTreasure, passTurn, pickReward, startBombs, tickTurn, toReward, turnTime, useSkill } from './combat'
+import { activateMega, skillInfo, boardOpts, buyItem, canMega, applyGems, canEnemyCast, chargeWindup, chooseEvent, chooseNode, chooseRest, coinReward, currentForm, enemyUpkeep, gainXp, canUseSkill, createBattle, createEnemy, enemyCastSkill, leaveNode, matchup, nextOptions, nextStage, openTreasure, passTurn, pickReward, startBombs, tickTurn, toReward, turnTime, useSkill } from './combat'
 import { createBoard, placeSpecials, resolveMatches } from './board'
 import { EVENTS } from './events'
 import { PETS } from './pets'
@@ -547,5 +547,41 @@ assert.equal(resolveMatches(four).spawns[0]?.special, 'bomb')
 assert.equal(resolveMatches(four, [], { fourSpecial: 'lightning' }).spawns[0]?.special, 'lightning')
 assert.equal(placeSpecials(createBoard(), 'bomb', 2).flat().filter((t) => t?.special === 'bomb').length, 2)
 assert.ok(RELICS.filter((r) => r.mechanic).length >= 3)
+
+// --- chiêu lúc Mega: đổi tên, sát thương/hồi máu/giáp x1.5, Mộc khoá Nộ ---
+const megaOf = (pet: typeof hoaHo) => {
+  let b = gainXp(createBattle(pet, RUN), 9999).state
+  b = withEnemy(withPlayer(b, { rage: 100, hp: 1, shield: 0 }), { element: 'tho', hp: 5000, maxHp: 5000, shield: 0 })
+  const plain = b
+  const mega = { ...activateMega(b).state, player: { ...b.player, rage: 100, hp: 1, shield: 0 } }
+  return { plain, mega }
+}
+const fire = megaOf(hoaHo)
+assert.equal(skillInfo(fire.plain).name, currentForm(fire.plain).skill.name)
+assert.equal(skillInfo(fire.mega).name, `Mega · ${currentForm(fire.mega).skill.name}`)
+assert.ok(skillInfo(fire.mega).mega && !skillInfo(fire.plain).mega)
+const hitBy = (b: BattleState) => b.enemy.hp - useSkill(b).state.enemy.hp
+assert.equal(hitBy(fire.mega), Math.round(hitBy(fire.plain) * BALANCE.megaSkill))
+const water = megaOf(PETS.find((p) => p.element === 'thuy')!)
+const wPlain = useSkill(water.plain).state.player
+const wMega = useSkill(water.mega).state.player
+assert.ok(wMega.hp - 1 > wPlain.hp - 1, 'Mega hồi máu nhiều hơn')
+assert.equal(wMega.shield, Math.round(currentForm(water.plain).skill.shield! * BALANCE.megaSkill))
+assert.ok(skillInfo(water.mega).desc.includes(`+${wMega.shield} giáp`))
+const leaf = megaOf(PETS.find((p) => p.element === 'moc')!)
+assert.equal(useSkill(leaf.plain).state.enemy.rageLock, 0)
+const locked = useSkill(leaf.mega)
+assert.equal(locked.state.enemy.rageLock, BALANCE.megaRageLock)
+assert.ok(locked.events.some((e) => e.text === 'Khoá Nộ!'))
+assert.ok(skillInfo(leaf.mega).desc.includes('khoá Nộ'))
+// bị khoá Nộ: xếp ngọc không nạp Nộ; hết lượt của nó thì mở khoá
+const lk = { ...locked.state, turn: 'enemy' as const, enemy: { ...locked.state.enemy, stunned: false, rage: 0 } }
+assert.equal(applyGems(lk, 'enemy', gems({ hoa: 3, kim: 3 }), 1).state.enemy.rage, 0)
+assert.ok(applyGems({ ...lk, enemy: { ...lk.enemy, rageLock: 0 } }, 'enemy', gems({ hoa: 3, kim: 3 }), 1).state.enemy.rage > 0)
+assert.equal(passTurn(lk).state.enemy.rageLock, 0)
+// bị choáng bỏ lượt thì khoá Nộ vẫn còn cho lượt thật kế tiếp
+const stunnedPass = passTurn({ ...locked.state, turn: 'player' as const }).state
+assert.equal(stunnedPass.turn, 'player')
+assert.equal(stunnedPass.enemy.rageLock, BALANCE.megaRageLock)
 
 console.log('combat tests OK')
