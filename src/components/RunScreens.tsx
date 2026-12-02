@@ -169,7 +169,14 @@ function FoilCard({ el, disabled, onClick, label, className = '', children }: { 
   )
 }
 
-/** Cửa hàng: mua vật phẩm, hồi máu, kinh nghiệm bằng xu. */
+/** Món không phải vật phẩm trong cửa hàng: bình máu, sách XP, Bóng thu phục */
+const SHOP_EXTRA = {
+  heal: { name: 'Bình hồi máu', desc: `Cả đội hồi ${Math.round(BALANCE.shopHeal * 100)}% máu`, icon: 'heart', el: 'moc' },
+  xp: { name: 'Sách kinh nghiệm', desc: `Nhận ${BALANCE.shopXp} XP`, icon: 'book', el: 'kim' },
+  ball: { name: 'Bóng thu phục', desc: 'Bắt kẻ địch yếu máu vào đội', icon: 'ball', el: 'hoa' },
+} as const
+
+/** Cửa hàng: mua vật phẩm, hồi máu, kinh nghiệm, Bóng thu phục bằng xu. */
 export function ShopPanel({ battle, onBuy, onLeave }: { battle: BattleState; onBuy: (i: number) => void; onLeave: () => void }) {
   return (
     <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 overflow-y-auto bg-night/85 p-3 text-center backdrop-blur-[2px]">
@@ -185,18 +192,20 @@ export function ShopPanel({ battle, onBuy, onLeave }: { battle: BattleState; onB
         {battle.shop.map((it, i) => {
           const r = relicOf(it.id)
           const n = battle.relics.filter((x) => x === it.id).length
-          const name = r?.name ?? (it.id === 'heal' ? 'Bình hồi máu' : 'Sách kinh nghiệm')
-          const desc = r?.desc ?? (it.id === 'heal' ? `Hồi ${Math.round(BALANCE.shopHeal * 100)}% máu tối đa` : `Nhận ${BALANCE.shopXp} XP`)
-          const icon = r?.icon ?? (it.id === 'heal' ? 'heart' : 'book')
+          const extra = SHOP_EXTRA[it.id as keyof typeof SHOP_EXTRA]
+          const name = r?.name ?? extra.name
+          const desc = r?.desc ?? extra.desc
+          const icon = r?.icon ?? extra.icon
           return (
             <FoilCard
               key={it.id}
-              el={r?.mechanic ? 'thuy' : r ? 'gold' : it.id === 'heal' ? 'moc' : 'kim'}
+              el={r?.mechanic ? 'thuy' : r ? 'gold' : extra.el}
               disabled={it.sold || battle.coins < it.price}
               onClick={() => onBuy(i)}
               label={`${name}, giá ${it.price} xu`}
               className="aspect-[63/88] w-[96px] lg:w-[120px]"
             >
+              {it.id === 'ball' && battle.balls > 0 && <span className="rounded bg-white/10 px-1 font-num text-[9px] font-bold text-dim">có x{battle.balls}</span>}
               {(r?.mechanic || n > 0) && (
                 <span className="flex gap-1 text-[9px] font-bold uppercase tracking-wider">
                   {r?.mechanic && <span className="rounded bg-cyan/20 px-1 text-cyan">Cơ chế</span>}

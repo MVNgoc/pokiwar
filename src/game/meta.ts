@@ -3,13 +3,15 @@
  * sổ tay kẻ địch và thành tựu. Lưu trong localStorage; mọi thao tác an toàn khi storage bị chặn.
  */
 import type { IconName } from '../components/Icon'
-import { BOSSES, ENEMIES } from './constants'
+import { BALANCE, BOSSES, ENEMIES } from './constants'
 import { prevDay } from './rng'
 import type { BattleState, Element, Pet } from './types'
 
 export interface DexEntry {
   seen: number
   beaten: number
+  /** số lần đã thu phục */
+  caught?: number
 }
 
 export interface MetaState {
@@ -157,7 +159,9 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'daily', name: 'Người Của Ngày', desc: 'Thắng một thử thách ngày', icon: 'timer', reward: 40, check: (_, r, won) => won && r.mode.kind === 'daily' },
   { id: 'streak3', name: 'Bền Bỉ', desc: 'Thắng thử thách ngày 3 ngày liên tiếp', icon: 'flame', reward: 60, check: (m) => m.daily.streak >= 3 },
   { id: 'bossrush', name: 'Sát Thủ Boss', desc: 'Thắng Boss Rush', icon: 'crown', reward: 80, check: (_, r, won) => won && r.mode.kind === 'bossrush' },
-  { id: 'elements', name: 'Ngũ Hành Hợp Nhất', desc: 'Thắng với pet của cả 5 hệ', icon: 'swirl', reward: 80, check: (m) => m.stats.winElements.length >= 5 },
+  { id: 'catch', name: 'Bạn Đồng Hành', desc: 'Thu phục một kẻ địch', icon: 'ball', reward: 25, check: (_, r) => r.tally.caught.length > 0 },
+  { id: 'fullteam', name: 'Đủ Đội Hình', desc: `Thắng với đội đủ ${BALANCE.teamMax} pet`, icon: 'ball', reward: 50, check: (_, r, won) => won && r.team.length + 1 >= BALANCE.teamMax },
+  { id: 'elements', name: 'Ngũ Hành Hợp Nhất', desc: 'Thắng với pet của cả 5 hệ trong đội (tính dồn qua các chuyến)', icon: 'swirl', reward: 80, check: (m) => m.stats.winElements.length >= 5 },
 ]
 
 /** Tinh Thạch nhận khi kết thúc chuyến đi: theo tầng đã qua, kẻ địch đã hạ, chiến thắng; bậc khó nhân thêm */
@@ -189,7 +193,12 @@ export function finishRun(m: MetaState, run: BattleState, won: boolean): RunEnd 
     const e = dex[id] ?? { seen: 1, beaten: 0 }
     dex[id] = { ...e, beaten: e.beaten + 1 }
   }
-  const el = run.pet.element
+  for (const id of run.tally.caught) {
+    const e = dex[id] ?? { seen: 1, beaten: 1 }
+    dex[id] = { ...e, caught: (e.caught ?? 0) + 1 }
+  }
+  // thắng: tính hệ của mọi pet trong đội (pet thu phục mang thêm hệ Kim, Thổ)
+  const teamEls = [...new Set([run.pet.element, ...run.team.map((t) => t.pet.element)])]
   let meta: MetaState = {
     ...m,
     dex,
@@ -197,7 +206,7 @@ export function finishRun(m: MetaState, run: BattleState, won: boolean): RunEnd 
       runs: m.stats.runs + 1,
       wins: m.stats.wins + (won ? 1 : 0),
       kills: m.stats.kills + run.tally.kills.length,
-      winElements: won && !m.stats.winElements.includes(el) ? [...m.stats.winElements, el] : m.stats.winElements,
+      winElements: won ? [...new Set([...m.stats.winElements, ...teamEls])] : m.stats.winElements,
     },
   }
   // thử thách ngày: ghi điểm trong ngày, chuỗi ngày thắng; chỉ lần chơi đầu tiên trong ngày được Tinh Thạch

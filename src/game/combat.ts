@@ -4,7 +4,8 @@ import { RELICS, countRelic, maxStack, relicOf } from './relics'
 import { buildMap, isFight, linearMap } from './run'
 import { NO_SETUP, type RunSetup } from './meta'
 import { hashStr, seeded } from './rng'
-import type { Ailment, BattleState, Combatant, Element, EnemyState, EnemyTrait, FloatEvent, GemCounts, Pet, PetForm, RunMap, RunMode, ShopItem, Side, Special, StageDef, StageRule } from './types'
+import { benchGainXp, benchHeal, memberFromEnemy, secondSkill, swapIn, teamSize } from './team'
+import type { Ailment, BattleState, Combatant, Element, EnemyState, EnemyTrait, FloatEvent, GemCounts, Pet, PetForm, RunMap, RunMode, ShopItem, Side, Skill, Special, StageDef, StageRule } from './types'
 
 export interface Result {
   state: BattleState
@@ -143,7 +144,7 @@ export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSet
     mode,
     seed,
     locked: setup.locked,
-    tally: { kills: [], elites: 0, maxCombo: 0, megas: 0, rests: 0, coins: 0 },
+    tally: { kills: [], elites: 0, maxCombo: 0, megas: 0, rests: 0, coins: 0, caught: [] },
     status: 'playing',
     score: 0,
     relics: [],
@@ -170,6 +171,8 @@ export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSet
       rageMul: pet.rageMul,
     },
     enemy: createEnemy(first, setup.asc),
+    team: [],
+    balls: BALANCE.startBalls,
   }
   let started = setup.startRelic ? grantRelic(s, relicPool(s, rand).find((id) => !relicOf(id)?.mechanic) ?? 'ember') : s
   for (const id of setup.relics ?? []) started = grantRelic(started, id)
@@ -191,9 +194,12 @@ export const nextOptions = (s: BattleState): number[] => s.map[s.stage - 1]?.[s.
  */
 export function nextStage(s: BattleState, rand: () => number = stateRand(s)): BattleState {
   const cur = stageDef(s)
-  const heal = cur && isFight(cur.kind) ? Math.round(s.player.maxHp * (BALANCE.stageHeal * (s.asc >= 3 ? 0.5 : 1) + 0.15 * relicN(s, 'recover'))) : 0
+  const pct = cur && isFight(cur.kind) ? BALANCE.stageHeal * (s.asc >= 3 ? 0.5 : 1) + 0.15 * relicN(s, 'recover') : 0
+  const heal = Math.round(s.player.maxHp * pct)
   const state: BattleState = {
     ...s,
+    // hồi sau trận: cả đội còn đứng được hồi máu, pet đã gục thì không (phải nghỉ hoặc dùng bình máu)
+    team: pct > 0 ? s.team.map((m) => (m.hp > 0 ? benchHeal(m, pct) : m)) : s.team,
     offer: [],
     picks: 0,
     shop: [],
@@ -279,13 +285,20 @@ function grantRelic(s: BattleState, id: string): BattleState {
   if (id === 'vitality') {
     const bonus = Math.round(s.pet.forms[s.form].maxHp * 0.15)
     state = { ...state, bonusHp: s.bonusHp + bonus, player: { ...s.player, maxHp: s.player.maxHp + bonus, hp: s.player.hp + bonus } }
+    // cả đội cùng hưởng (pet đã gục chỉ tăng máu tối đa)
+    state.team = state.team.map((m) => {
+      const b = Math.round(m.pet.forms[m.form].maxHp * 0.15)
+      return { ...m, bonusHp: m.bonusHp + b, maxHp: m.maxHp + b, hp: m.hp > 0 ? m.hp + b : 0 }
+    })
   }
   if (id === 'ward') state = { ...state, ailments: { ...state.ailments, seal: 0, weaken: 0 } }
   return state
 }
 
+/** Hồi (hoặc mất, `pct` < 0) máu theo % máu tối đa. Hồi máu ngoài trận hồi cả đội, kể cả pet đã gục. */
 const healBy = (s: BattleState, pct: number): BattleState => ({
   ...s,
+  team: pct > 0 ? s.team.map((m) => benchHeal(m, pct)) : s.team,
   player: { ...s.player, hp: Math.max(1, Math.min(s.player.maxHp, s.player.hp + Math.round(s.player.maxHp * pct))) },
 })
 
@@ -328,6 +341,7 @@ function makeShop(s: BattleState, rand: () => number): ShopItem[] {
     ...[...stat, ...mech].map((id) => ({ id, price: (relicOf(id)?.mechanic ? BALANCE.priceMechanic : BALANCE.priceRelic) + jitter() })),
     { id: 'heal', price: BALANCE.priceHeal },
     { id: 'xp', price: BALANCE.priceXp },
+    { id: 'ball', price: BALANCE.priceBall },
   ].map((it) => (s.asc >= 4 ? { ...it, price: Math.round(it.price * 1.25) } : it))
 }
 
@@ -345,6 +359,9 @@ export function buyItem(s: BattleState, i: number): Result {
     const g = gainXp(state, BALANCE.shopXp)
     state = g.state
     events.push(...g.events)
+  } else if (item.id === 'ball') {
+    state = { ...state, balls: state.balls + 1 }
+    events.push({ side: 'player', text: '+1 Bóng', kind: 'coin' })
   } else state = grantRelic(state, item.id)
   return { state, events }
 }
@@ -418,7 +435,7 @@ export function chooseRest(s: BattleState, choice: 'heal' | 'xp'): Result {
   s = { ...s, tally: { ...s.tally, rests: s.tally.rests + 1 } }
   if (choice === 'heal') {
     const hp = Math.min(s.player.maxHp, s.player.hp + Math.round(s.player.maxHp * BALANCE.restHeal))
-    return { state: nextStage({ ...s, player: { ...s.player, hp } }), events: [] }
+    return { state: nextStage({ ...s, player: { ...s.player, hp }, team: s.team.map((m) => benchHeal(m, BALANCE.restHeal)) }), events: [] }
   }
   const g = gainXp(s, BALANCE.restXp)
   return { state: nextStage(g.state), events: g.events }
@@ -571,8 +588,17 @@ export function applyGems(s: BattleState, side: Side, rawGems: GemCounts, combo:
   return finalize(next, events)
 }
 
-/** Chỉ dùng kỹ năng được trong lượt của mình và khi không bị phong ấn. */
-export const canUseSkill = (s: BattleState) => s.status === 'playing' && s.turn === 'player' && s.player.rage >= s.player.maxRage && s.ailments.seal <= 0
+/** Ô kỹ năng: 1 = chiêu chính (đầy Nộ), 2 = kỹ năng thứ hai (mở khi tiến hoá, tốn ít Nộ hơn) */
+export type SkillSlot = 1 | 2
+
+/** Chiêu ở ô `slot` của pet đang ra trận (null nếu chưa mở). */
+export const skillOf = (s: BattleState, slot: SkillSlot = 1): Skill | null => (slot === 1 ? currentForm(s).skill : secondSkill(s.pet, s.form))
+/** Nộ cần để tung chiêu ở ô `slot` */
+export const skillCost = (s: BattleState, slot: SkillSlot = 1) => (slot === 1 ? s.player.maxRage : BALANCE.skill2Rage)
+
+/** Chỉ dùng kỹ năng được trong lượt của mình, đủ Nộ và khi không bị phong ấn. */
+export const canUseSkill = (s: BattleState, slot: SkillSlot = 1) =>
+  s.status === 'playing' && s.turn === 'player' && !!skillOf(s, slot) && s.player.rage >= skillCost(s, slot) && s.ailments.seal <= 0
 /** Kẻ địch tung chiêu khi đầy Nộ và đã tụ lực đủ lượt. */
 export const canEnemyCast = (s: BattleState) => s.status === 'playing' && s.turn === 'enemy' && s.enemy.rage >= s.enemy.maxRage && s.enemy.winding >= s.enemy.windupNeed
 
@@ -583,35 +609,52 @@ const megaSkillMul = (s: BattleState) => (s.mega > 0 ? BALANCE.megaSkill : 1)
  * Chiêu hiện tại như người chơi thấy: dạng Mega đổi tên ("Mega · …"), các con số nhân hệ số Mega,
  * Mega hệ Mộc thêm khoá Nộ kẻ địch. Dùng cho nút kỹ năng và chữ nổi.
  */
-export function skillInfo(s: BattleState): { name: string; desc: string; mega: boolean } {
-  const k = currentForm(s).skill
+export function skillInfo(s: BattleState, slot: SkillSlot = 1): { name: string; desc: string; mega: boolean; cost: number } | null {
+  const k = skillOf(s, slot)
+  if (!k) return null
   const mega = s.mega > 0
   const mul = megaSkillMul(s)
   const parts: string[] = []
-  if (k.damage) parts.push(`Gây ${Math.round(k.damage * mul * (1 + 0.3 * relicN(s, 'might')))} sát thương${(k.hits ?? 1) > 1 ? ` x${k.hits}` : ''}`)
+  if (k.damage) parts.push(`Gây ${Math.round(k.damage * mul * (1 + 0.3 * relicN(s, 'might')))} sát thương${(k.hits ?? 1) > 1 ? ` x${k.hits}` : ''}${k.pierce ? ' xuyên giáp' : ''}`)
+  if (k.drain) parts.push('hút lại máu bằng sát thương gây ra')
   if (k.stun) parts.push('kẻ địch mất 1 lượt')
   if (k.healPct) parts.push(`hồi ${Math.round(k.healPct * mul * 100)}% HP`)
+  if (k.cleanse) parts.push('giải mọi hiệu ứng xấu')
   if (k.shield) parts.push(`+${Math.round(k.shield * mul)} giáp`)
   if (mega && k.stun) parts.push(`khoá Nộ kẻ địch ${BALANCE.megaRageLock} lượt`)
-  return { name: mega ? `Mega · ${k.name}` : k.name, desc: parts.join(', '), mega }
+  return { name: mega ? `Mega · ${k.name}` : k.name, desc: parts.join(', '), mega, cost: skillCost(s, slot) }
 }
 
-export function useSkill(s: BattleState): Result {
-  if (!canUseSkill(s)) return { state: s, events: [] }
-  const k = currentForm(s).skill
+export function useSkill(s: BattleState, slot: SkillSlot = 1): Result {
+  if (!canUseSkill(s, slot)) return { state: s, events: [] }
+  const k = skillOf(s, slot)!
   const mul = megaSkillMul(s)
   const events: FloatEvent[] = []
   const enemy = { ...s.enemy }
-  const player = { ...s.player, rage: 0 }
+  const player = { ...s.player, rage: s.player.rage - skillCost(s, slot) }
+  let ailments = s.ailments
 
   if (k.damage) {
     const mu = sideMatchup(s, 'player')
     const dmg = Math.round(k.damage * mu * (1 + 0.3 * relicN(s, 'might')) * mul)
+    let dealt = 0
     for (let i = 0; i < (k.hits ?? 1); i++) {
-      const dm = dealDamage(enemy, dmg)
+      // xuyên giáp: trừ thẳng vào máu
+      const dm = k.pierce ? { lost: Math.min(enemy.hp, dmg), blocked: 0 } : dealDamage(enemy, dmg)
+      if (k.pierce) enemy.hp -= dm.lost
+      dealt += dm.lost
       events.push(...damageEvents('enemy', dm, 'skill'), ...windupHit(enemy, dm.lost))
     }
     events.push(...matchupEvent('enemy', mu))
+    const drain = Math.round(dealt * (k.drain ?? 0))
+    if (drain > 0) {
+      player.hp = Math.min(player.maxHp, player.hp + drain)
+      events.push({ side: 'player', text: `+${drain}`, kind: 'heal' })
+    }
+  }
+  if (k.cleanse && (ailments.poison || ailments.seal || ailments.weaken)) {
+    ailments = { poison: 0, seal: 0, weaken: 0 }
+    events.push({ side: 'player', text: 'Giải hiệu ứng!', kind: 'shield' })
   }
   if (k.healPct) {
     const heal = Math.round(player.maxHp * k.healPct * mul)
@@ -632,12 +675,12 @@ export function useSkill(s: BattleState): Result {
       events.push({ side: 'enemy', text: 'Khoá Nộ!', kind: 'combo' })
     }
   }
-  return finalize({ ...s, player, enemy }, events)
+  return finalize({ ...s, player, enemy, ailments }, events)
 }
 
-/** Mega dùng được khi: pet ở dạng cuối, đầy Nộ, trong lượt của mình, chưa dùng ở trận này. */
+/** Mega dùng được khi: pet có đủ 3 dạng và đang ở dạng cuối, đầy Nộ, trong lượt của mình, chưa dùng ở trận này. */
 export const canMega = (s: BattleState) =>
-  s.status === 'playing' && s.turn === 'player' && s.form === s.pet.forms.length - 1 && !s.megaUsed && s.mega <= 0 && s.player.rage >= s.player.maxRage
+  s.status === 'playing' && s.turn === 'player' && s.pet.forms.length >= 3 && s.form === s.pet.forms.length - 1 && !s.megaUsed && s.mega <= 0 && s.player.rage >= s.player.maxRage
 
 /** Kích hoạt Mega: tốn hết Nộ, mạnh hơn hẳn trong vài lượt, hồi một phần máu và dựng giáp. Không tốn lượt đi. */
 export function activateMega(s: BattleState): Result {
@@ -657,6 +700,54 @@ export function activateMega(s: BattleState): Result {
       { side: 'player', text: `+${BALANCE.megaShield} Giáp`, kind: 'shield' },
     ],
   }
+}
+
+// ---- Đội hình và thu phục ----
+
+/**
+ * Đổi pet dự bị thứ `i` ra trận (pet đó phải còn máu). Trong trận chỉ đổi được ở lượt của mình và
+ * tốn lượt đi (người gọi chuyển lượt); ngoài trận (bản đồ, phần thưởng, cửa hàng…) đổi tự do để chọn pet đi đầu.
+ */
+export const canSwitch = (s: BattleState, i: number) =>
+  !!s.team[i] && s.team[i].hp > 0 && s.status !== 'won' && s.status !== 'lost' && s.status !== 'stageClear' && (s.status !== 'playing' || s.turn === 'player')
+
+export function switchPet(s: BattleState, i: number): Result {
+  if (!canSwitch(s, i)) return { state: s, events: [] }
+  const state = swapIn(s, i)
+  return { state, events: [{ side: 'player', text: `${state.player.name}, ra trận!`, kind: 'combo' }] }
+}
+
+/** Tỉ lệ thu phục kẻ địch hiện tại (0 = chưa thu phục được: Boss hoặc còn nhiều máu). */
+export function captureChance(s: BattleState): number {
+  const e = s.enemy
+  const pct = e.hp / e.maxHp
+  if (e.boss || e.hp <= 0 || pct > BALANCE.captureHp) return 0
+  const base = BALANCE.captureMin + (BALANCE.captureMax - BALANCE.captureMin) * (1 - pct / BALANCE.captureHp)
+  return clamp(base * (e.elite ? BALANCE.captureElite : 1) + (e.stunned ? BALANCE.captureStun : 0), 0, BALANCE.captureMax)
+}
+
+/** Ném Bóng được khi: đang trong lượt của mình, còn Bóng, đội chưa đủ người, kẻ địch đủ yếu. */
+export const canCapture = (s: BattleState) =>
+  s.status === 'playing' && s.turn === 'player' && s.balls > 0 && teamSize(s) < BALANCE.teamMax && captureChance(s) > 0
+
+/**
+ * Ném Bóng: tốn 1 Bóng và lượt đi (người gọi chuyển lượt nếu hụt). Trúng thì thắng trận như khi hạ kẻ địch
+ * (vẫn nhận xu, XP) và kẻ địch vào đội dự bị; hụt thì kẻ địch nổi giận (+Nộ).
+ */
+export function tryCapture(s: BattleState, rand: () => number = stateRand(s)): Result & { caught: boolean } {
+  if (!canCapture(s)) return { state: s, events: [], caught: false }
+  const chance = captureChance(s)
+  const state: BattleState = { ...s, balls: s.balls - 1 }
+  if (rand() >= chance) {
+    const enemy = { ...state.enemy, rage: Math.min(state.enemy.maxRage, state.enemy.rage + BALANCE.captureFailRage) }
+    return { state: { ...state, enemy }, events: [{ side: 'enemy', text: 'Thoát ra!', kind: 'combo' }, { side: 'enemy', text: `+${BALANCE.captureFailRage} Nộ`, kind: 'rage' }], caught: false }
+  }
+  const root = stageDef(s)?.enemy ?? s.enemy.id
+  const vitality = 0.15 * relicN(s, 'vitality')
+  const member = memberFromEnemy(root, s.enemy.form, vitality)
+  const caught: BattleState = { ...state, team: [...state.team, member], tally: { ...state.tally, caught: [...state.tally.caught, root] }, enemy: { ...state.enemy, hp: 0, shield: 0 } }
+  const res = finalize(caught, [{ side: 'enemy', text: `Thu phục ${member.pet.forms[member.form].name}!`, kind: 'skill' }])
+  return { ...res, caught: true }
 }
 
 const AILMENT_TEXT: Record<Ailment, string> = { poison: 'Trúng độc!', seal: 'Bị phong ấn!', weaken: 'Suy yếu!' }
@@ -780,13 +871,24 @@ function finalize(s: BattleState, events: FloatEvent[]): Result {
     events = [...events, ...enrage(enemy, BALANCE.frenzyPower, BALANCE.frenzySkill)]
     state = { ...s, enemy }
   }
-  if (s.player.hp <= 0) status = 'lost'
+  // pet ra trận gục: pet dự bị còn máu nhiều nhất vào thay; cả đội gục mới thua
+  if (s.player.hp <= 0) {
+    const alive = s.team.map((m, i) => [m.hp, i]).filter(([hp]) => hp > 0).sort((a, b) => b[0] - a[0])
+    if (alive.length) {
+      const fallen = s.player.name
+      state = swapIn(state, alive[0][1])
+      events = [...events, { side: 'player', text: `${fallen} gục ngã!`, kind: 'damage' }, { side: 'player', text: `${state.player.name}, ra trận!`, kind: 'combo' }]
+    }
+  }
+  if (state.player.hp <= 0) status = 'lost'
   else if (s.enemy.hp <= 0) {
     status = s.stage >= s.map.length ? 'won' : 'stageClear'
     // Kết liễu kẻ địch: thưởng XP lớn và xu (chỉ một lần khi màn vừa kết thúc)
     if (s.status === 'playing') {
       const xp = (BALANCE.xpKill + (s.stage - 1) * BALANCE.xpKillStep) * (s.enemy.elite ? BALANCE.eliteXp : 1)
       const g = gainXp(state, xp)
+      // pet dự bị còn máu cũng nhận một phần XP
+      g.state = { ...g.state, team: g.state.team.map((m) => benchGainXp(m, xp * BALANCE.benchXp, relicN(s, 'sage'))) }
       const coins = coinReward(state)
       const t = g.state.tally
       const tally = { ...t, kills: [...t.kills, stageDef(s)?.enemy ?? s.enemy.id], elites: t.elites + (s.enemy.elite ? 1 : 0), coins: t.coins + coins }
