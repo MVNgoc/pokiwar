@@ -32,6 +32,7 @@ import { BALANCE } from '../game/constants'
 import { play } from '../game/sfx'
 import { FLIGHT_MS, FX_PLANS } from '../three/fxPlans'
 import { loadRecord, saveResult } from '../game/storage'
+import { finishRun, loadMeta, runSetup, saveMeta, type RunEnd } from '../game/meta'
 import type { Board, FloatEvent, Pet, Position, Side } from '../game/types'
 
 export interface FloatText extends FloatEvent {
@@ -48,6 +49,8 @@ export interface Cast {
   offensive: boolean
   /** cấp tiến hoá của người tung (0 = dạng gốc, 1, 2): hiệu ứng to và rực hơn theo cấp */
   tier?: number
+  /** chiêu tung ra lúc đang Mega: thêm hiệu ứng cầu vồng riêng */
+  mega?: boolean
 }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -57,9 +60,13 @@ const TICK = 100
  * Điều phối trận đấu theo lượt: mỗi lượt đi 1 nước trên bàn cờ chung, có đồng hồ đếm ngược.
  * Lượt pet: người chơi xếp ngọc (hết giờ thì mất lượt). Lượt kẻ địch: AI tự chọn và xếp ngọc.
  */
-export function useGame(pet: Pet, paused = false) {
+export function useGame(pet: Pet, paused = false, asc = 0) {
+  /** chuyến đi mới theo tiến trình lâu dài hiện tại (nâng cấp, mở khoá) và bậc khó đã chọn */
+  const newRun = () => createBattle(pet, undefined, runSetup(loadMeta(), asc))
   const [board, setBoard] = useState<Board>(createBoard)
-  const [battle, setBattle] = useState(() => createBattle(pet))
+  const [battle, setBattle] = useState(newRun)
+  /** kết quả lâu dài của chuyến đi vừa kết thúc (Tinh Thạch, thành tựu, bậc khó mới) */
+  const [runEnd, setRunEnd] = useState<RunEnd | null>(null)
   const [clearing, setClearing] = useState<Set<number>>(new Set())
   const [busy, setBusy] = useState(false)
   const [floats, setFloats] = useState<FloatText[]>([])
@@ -143,9 +150,13 @@ export function useGame(pet: Pet, paused = false) {
       else if (res.state.status === 'won') play('win')
       else if (res.state.status === 'lost') play('lose')
       if (res.state.status === 'lost' || res.state.status === 'won') {
-        const out = saveResult(pet.id, res.state.score, res.state.status === 'won')
+        const won = res.state.status === 'won'
+        const out = saveResult(pet.id, res.state.score, won)
         setBest(out.record)
         setNewBest(out.isNewBest)
+        const end = finishRun(loadMeta(), res.state, won)
+        saveMeta(end.meta)
+        setRunEnd(end)
       }
     }
     if (res.state.status === 'stageClear') {
@@ -298,7 +309,7 @@ export function useGame(pet: Pet, paused = false) {
     setBusyBoth(true)
     const offensive = !!cur.pet.skill.damage
     const id = floatId.current++
-    setCast({ id, fxId: [currentForm(cur).id, cur.pet.id].find((k) => FX_PLANS[k]) ?? `pet-${cur.pet.element}`, side: 'player', offensive, tier: cur.form + (cur.mega > 0 ? 1 : 0) })
+    setCast({ id, fxId: [currentForm(cur).id, cur.pet.id].find((k) => FX_PLANS[k]) ?? `pet-${cur.pet.element}`, side: 'player', offensive, tier: cur.form + (cur.mega > 0 ? 1 : 0), mega: cur.mega > 0 })
     play('skill')
     if (offensive) flashAttack('player')
     setTimeout(() => setCast((c) => (c?.id === id ? null : c)), 1500)
@@ -366,7 +377,8 @@ export function useGame(pet: Pet, paused = false) {
 
   const restart = () => {
     epoch.current++
-    const fresh = createBattle(pet)
+    const fresh = newRun()
+    setRunEnd(null)
     battleRef.current = fresh
     setBattle(fresh)
     setBoardSync(createBoard())
@@ -418,5 +430,5 @@ export function useGame(pet: Pet, paused = false) {
     return () => clearInterval(t)
   }, [pushFloats])
 
-  return { board, battle, clearing, busy, floats, hitFlash, shaking, attacker, cast, megaFx, notice, enemyPick, hintMove, best, newBest, trySwap, useSkill, doMega, chooseReward, chooseRest: chooseRestOption, pickNode, buy, openChest, intro, startRun: () => setIntro(false), chooseEvent: chooseEventOption, leave, restart }
+  return { board, battle, clearing, busy, floats, hitFlash, shaking, attacker, cast, megaFx, notice, enemyPick, hintMove, best, newBest, runEnd, trySwap, useSkill, doMega, chooseReward, chooseRest: chooseRestOption, pickNode, buy, openChest, intro, startRun: () => setIntro(false), chooseEvent: chooseEventOption, leave, restart }
 }

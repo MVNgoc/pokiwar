@@ -11,10 +11,10 @@ import { playMusic, stopMusic, syncMusicMute } from './game/music'
 import { isMuted, setMuted } from './game/sfx'
 import { useGame } from './hooks/useGame'
 
-function GameView({ pet, onChangePet }: { pet: Pet; onChangePet: () => void }) {
+function GameView({ pet, asc, onChangePet }: { pet: Pet; asc: number; onChangePet: () => void }) {
   const [help, setHelp] = useState(false)
   const [leave, setLeave] = useState(false)
-  const g = useGame(pet, help || leave)
+  const g = useGame(pet, help || leave, asc)
   const [muted, setMutedState] = useState(isMuted)
   const toggleMute = () => {
     setMuted(!muted)
@@ -34,7 +34,7 @@ function GameView({ pet, onChangePet }: { pet: Pet; onChangePet: () => void }) {
     <div className="relative h-dvh overflow-hidden bg-night text-white">
       <Backdrop theme={themeOf(g.battle.stage)} />
       <div className="relative z-10 mx-auto flex h-full w-full max-w-xl flex-col bg-night lg:max-w-[1800px] lg:flex-row lg:gap-4 lg:bg-transparent lg:p-4">
-      <BattleScreen battle={g.battle} floats={g.floats} busy={g.busy} hitFlash={g.hitFlash} shaking={g.shaking} attacker={g.attacker} cast={g.cast} megaFx={g.megaFx} best={g.best} newBest={g.newBest} onSkill={g.useSkill} onMega={g.doMega} onReward={g.chooseReward} onRest={g.chooseRest} onNode={g.pickNode} onBuy={g.buy} onTreasure={g.openChest} onEvent={g.chooseEvent} onLeave={g.leave} onRestart={g.restart} onChangePet={onChangePet} onHelp={() => setHelp(true)} onHome={() => (g.battle.status === 'won' || g.battle.status === 'lost' ? onChangePet() : setLeave(true))} muted={muted} onToggleMute={toggleMute} />
+      <BattleScreen battle={g.battle} floats={g.floats} busy={g.busy} hitFlash={g.hitFlash} shaking={g.shaking} attacker={g.attacker} cast={g.cast} megaFx={g.megaFx} best={g.best} newBest={g.newBest} onSkill={g.useSkill} onMega={g.doMega} onReward={g.chooseReward} onRest={g.chooseRest} onNode={g.pickNode} onBuy={g.buy} onTreasure={g.openChest} onEvent={g.chooseEvent} onLeave={g.leave} runEnd={g.runEnd} onRestart={g.restart} onChangePet={onChangePet} onHelp={() => setHelp(true)} onHome={() => (g.battle.status === 'won' || g.battle.status === 'lost' ? onChangePet() : setLeave(true))} muted={muted} onToggleMute={toggleMute} />
       <div className="flex flex-col items-center justify-center gap-1.5 border-t-2 border-violet/40 bg-gradient-to-b from-night-2 to-night p-2 lg:self-center lg:rounded-2xl lg:border-0 lg:p-5 lg:shadow-2xl lg:ring-2 lg:ring-violet/40">
         <Board board={g.board} clearing={g.clearing} locked={g.intro || g.busy || g.battle.status !== 'playing' || g.battle.turn !== 'player'} notice={g.notice} hint={g.enemyPick} blink={g.hintMove} dim={g.battle.status === 'playing' && g.battle.turn === 'enemy'} onSwap={g.trySwap} />
       </div>
@@ -67,5 +67,17 @@ function GameView({ pet, onChangePet }: { pet: Pet; onChangePet: () => void }) {
 
 export default function App() {
   const [pet, setPet] = useState<Pet | null>(null)
-  return pet ? <GameView key={pet.id} pet={pet} onChangePet={() => setPet(null)} /> : <PetSelect onPick={setPet} />
+  /** bậc khó đã chọn (giữ khi quay lại màn chọn pet) */
+  const [asc, setAsc] = useState(0)
+  return pet ? (
+    <GameView key={pet.id} pet={pet} asc={asc} onChangePet={() => setPet(null)} />
+  ) : (
+    <PetSelect
+      asc={asc}
+      onPick={(p, a) => {
+        setAsc(a)
+        setPet(p)
+      }}
+    />
+  )
 }

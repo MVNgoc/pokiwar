@@ -61,7 +61,8 @@ export const BALANCE = {
   megaTurns: 4, // số lượt của pet ở dạng Mega (tính cả lượt đang đi)
   megaPower: 1.35, // sức mạnh ngọc x1.35
   megaRage: 1.25, // nạp Nộ x1.25
-  megaSkill: 1.5, // sát thương kỹ năng x1.5
+  megaSkill: 1.5, // sát thương, hồi máu và giáp của kỹ năng x1.5
+  megaRageLock: 1, // Mega hệ Mộc: kẻ địch bị choáng còn không nạp được Nộ trong 1 lượt (của nó)
   megaHeal: 0.2, // hồi 20% máu tối đa khi kích hoạt
   megaShield: 15, // và +15 giáp
   // Chướng ngại bàn cờ

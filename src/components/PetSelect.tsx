@@ -12,6 +12,10 @@ import { CharacterLights, Platform } from '../three/SceneLights'
 import { GEM_COLOR } from '../three/gems'
 import { loadCharacter } from '../three/loadCharacter'
 import { bgUrl, THEMES } from '../three/themes'
+import Icon from './Icon'
+import { AchievementPanel, AscensionPicker, CampPanel, DexPanel, Shards } from './MetaPanels'
+import { GEN_COST, buyUnlock, loadMeta, petUnlocked, saveMeta, type MetaState } from '../game/meta'
+import { loadRecord } from '../game/storage'
 
 /** Hệ khắc chế hệ `el` (hệ mà `el` bị khắc) */
 const weakTo = (el: Element): Element => ELEMENTS.find((e) => COUNTER[e] === el)!
@@ -58,9 +62,25 @@ function StatBar({ label, pct, text }: Stat) {
   )
 }
 
-export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
+/** Pet đã từng chơi (có kỷ lục) trước khi có tính năng mở khoá thì giữ nguyên */
+const playedBefore = (pet: Pet) => {
+  const r = loadRecord(pet.id)
+  return r.bestScore > 0 || r.wins > 0
+}
+
+export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: Pet, asc: number) => void; asc?: number }) {
   const [sel, setSel] = useState<Pet>(PETS[0])
   const [help, setHelp] = useState(false)
+  const [meta, setMetaState] = useState<MetaState>(loadMeta)
+  const setMeta = (m: MetaState) => {
+    saveMeta(m)
+    setMetaState(m)
+  }
+  const [asc, setAsc] = useState(() => Math.min(initAsc, meta.ascension))
+  const [panel, setPanel] = useState<'camp' | 'dex' | 'ach' | null>(null)
+  const unlocked = (p: Pet) => petUnlocked(meta, p, playedBefore(p))
+  const selLocked = !unlocked(sel)
+  const genCost = GEN_COST[sel.gen] ?? 0
   const gen = sel.gen
   const inGen = PETS.filter((p) => p.gen === gen)
   useEffect(() => {
@@ -77,6 +97,24 @@ export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
       <div className="relative flex justify-center">
         <h1 className="foil-text font-display text-3xl [filter:drop-shadow(0_3px_0_#000)] lg:text-5xl">PokéGem</h1>
         <HelpButton onClick={() => setHelp(true)} className="absolute right-0 top-1/2 -translate-y-1/2" />
+      </div>
+
+      {/* tiến trình lâu dài: Tinh Thạch, trại huấn luyện, sổ tay, thành tựu */}
+      <div className="-mt-1 flex shrink-0 items-center justify-center gap-2 lg:-mt-4">
+        <span className="tag bg-night/80 px-3 py-1 text-sm" title="Tinh Thạch: nhận khi kết thúc chuyến đi, giữ lại giữa các ván">
+          <Shards n={meta.shards} />
+        </span>
+        {(
+          [
+            ['camp', 'camp', 'Trại'],
+            ['dex', 'book', 'Sổ tay'],
+            ['ach', 'trophy', 'Thành tựu'],
+          ] as const
+        ).map(([k, icon, label]) => (
+          <button key={k} type="button" onClick={() => setPanel(k)} className="btn-ghost flex items-center gap-1.5 px-2.5 py-1.5 text-xs lg:px-3.5 lg:text-sm">
+            <Icon name={icon} size={15} className="text-foil-1" /> {label}
+          </button>
+        ))}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col items-center gap-3 lg:flex-none lg:flex-row lg:items-stretch lg:justify-center lg:gap-10">
@@ -189,11 +227,16 @@ export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
             onClick={() => setSel(pet)}
             aria-label={pet.name}
             title={pet.name}
-            className={`aspect-[63/88] w-16 rounded-md p-[3px] transition active:scale-95 lg:w-20 [background:linear-gradient(135deg,var(--f1),var(--f3))] ${pet.id === sel.id ? 'shadow-[0_0_0_2px_#fff,0_0_18px_var(--f2)]' : 'opacity-55 hover:opacity-90'}`}
+            className={`relative aspect-[63/88] w-16 rounded-md p-[3px] transition active:scale-95 lg:w-20 [background:linear-gradient(135deg,var(--f1),var(--f3))] ${pet.id === sel.id ? 'shadow-[0_0_0_2px_#fff,0_0_18px_var(--f2)]' : 'opacity-55 hover:opacity-90'} ${unlocked(pet) ? '' : 'grayscale'}`}
           >
             <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[4px] p-1 [background:radial-gradient(circle_at_50%_60%,var(--f2),var(--f3))]">
               <PetThumb pet={pet} />
             </span>
+            {!unlocked(pet) && (
+              <span className="absolute inset-0 flex items-center justify-center rounded-md bg-night/45">
+                <Icon name="lock" size={20} className="text-white [filter:drop-shadow(0_1px_2px_#000)]" />
+              </span>
+            )}
           </button>
         ))}
       </div>
@@ -214,12 +257,28 @@ export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
         </div>
       </div>
 
-      <button onClick={() => onPick(sel)} className="btn-foil shrink-0 py-3.5 text-lg lg:py-4 lg:text-xl">
-        Chơi với {sel.name}
-      </button>
+      <AscensionPicker meta={meta} value={asc} onChange={setAsc} />
+      {selLocked ? (
+        <button
+          onClick={() => setMeta(buyUnlock(meta, `gen${sel.gen}`, genCost))}
+          disabled={meta.shards < genCost}
+          className="btn-foil flex shrink-0 items-center justify-center gap-2 py-3.5 text-lg disabled:cursor-not-allowed disabled:opacity-50 disabled:grayscale lg:py-4 lg:text-xl"
+        >
+          <Icon name="lock" size={18} /> Mở khoá Thế hệ {sel.gen} ·
+          <span className="inline-flex items-center gap-1 font-num"><Icon name="gem" size={17} /> {genCost}</span>
+        </button>
+      ) : (
+        <button onClick={() => onPick(sel, asc)} className="btn-foil shrink-0 py-3.5 text-lg lg:py-4 lg:text-xl">
+          Chơi với {sel.name}
+        </button>
+      )}
+      {selLocked && meta.shards < genCost && <div className="-mt-2 shrink-0 text-center text-[11px] text-dim">Còn thiếu {genCost - meta.shards} Tinh Thạch. Kết thúc chuyến đi để nhận thêm.</div>}
       </div>
       </div>
       {help && <HelpPanel onClose={() => setHelp(false)} />}
+      {panel === 'camp' && <CampPanel meta={meta} onChange={setMeta} onClose={() => setPanel(null)} />}
+      {panel === 'dex' && <DexPanel meta={meta} onClose={() => setPanel(null)} />}
+      {panel === 'ach' && <AchievementPanel meta={meta} onClose={() => setPanel(null)} />}
     </div>
     </div>
   )

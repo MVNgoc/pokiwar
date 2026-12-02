@@ -2,6 +2,7 @@ import { BALANCE, COUNTER, ENEMIES, enemyDef } from './constants'
 import { EVENTS, eventOf, type Outcome } from './events'
 import { RELICS, countRelic, maxStack, relicOf } from './relics'
 import { buildMap, isFight, linearMap } from './run'
+import { NO_SETUP, type RunSetup } from './meta'
 import type { Ailment, BattleState, Combatant, Element, EnemyState, EnemyTrait, FloatEvent, GemCounts, Pet, PetForm, RunMap, ShopItem, Side, Special, StageDef, StageRule } from './types'
 
 export interface Result {
@@ -31,14 +32,17 @@ const matchupEvent = (side: Side, mult: number): FloatEvent[] =>
 const TRAIT_ORDER: EnemyTrait[] = ['armor', 'regen', 'frenzy']
 
 /** Tạo kẻ địch cho một điểm dừng (độ khó theo `level`, nhân hệ số riêng từng loài, Boss và Tinh anh mạnh hơn). */
-export function createEnemy(def: StageDef): EnemyState {
+export function createEnemy(def: StageDef, asc = 0): EnemyState {
   const base = enemyDef(def.enemy!)
   const boss = def.kind === 'boss'
   const elite = def.kind === 'elite'
-  const bossMul = boss ? BALANCE.bossPower : 1
+  // bậc khó: +10% máu (bậc 1), +10% sức mạnh (bậc 2), Boss +25% (bậc 5)
+  const ascHp = (asc >= 1 ? 1.1 : 1) * (boss && asc >= 5 ? 1.25 : 1)
+  const ascPow = (asc >= 2 ? 1.1 : 1) * (boss && asc >= 5 ? 1.25 : 1)
+  const bossMul = (boss ? BALANCE.bossPower : 1) * ascPow
   const eliteMul = elite ? BALANCE.elitePower : 1
   const L = def.level - 1
-  const maxHp = Math.round((BALANCE.enemyHp + L * BALANCE.enemyHpStep) * base.hp * (boss ? BALANCE.bossHp : 1) * (elite ? BALANCE.eliteHp : 1))
+  const maxHp = Math.round((BALANCE.enemyHp + L * BALANCE.enemyHpStep) * base.hp * (boss ? BALANCE.bossHp : 1) * (elite ? BALANCE.eliteHp : 1) * ascHp)
   const traits = [...base.traits]
   if (elite) {
     const extra = TRAIT_ORDER.find((t) => !traits.includes(t))
@@ -65,6 +69,7 @@ export function createEnemy(def: StageDef): EnemyState {
     winding: 0,
     windupDmg: 0,
     enraged: false,
+    rageLock: 0,
     form: 0,
     xp: 0,
     evoIds: base.evo ?? [],
@@ -109,9 +114,11 @@ export function gainXp(s: BattleState, amount: number): Result {
 }
 
 /** Tạo ván mới trên một bản đồ (hoặc một danh sách điểm dừng đi thẳng). Tầng đầu luôn là một trận. */
-export function createBattle(pet: Pet, plan: RunMap | StageDef[] = buildMap()): BattleState {
-  const map: RunMap = Array.isArray(plan[0]) ? (plan as RunMap) : linearMap(plan as StageDef[])
+export function createBattle(pet: Pet, plan?: RunMap | StageDef[], setup: RunSetup = NO_SETUP, rand: () => number = Math.random): BattleState {
+  const p = plan ?? buildMap(rand, setup.asc)
+  const map: RunMap = Array.isArray(p[0]) ? (p as RunMap) : linearMap(p as StageDef[])
   const first = map[0][0]
+  const maxHp = Math.round(pet.maxHp * (1 + setup.hpPct))
   const s: BattleState = {
     pet,
     form: 0,
@@ -120,14 +127,17 @@ export function createBattle(pet: Pet, plan: RunMap | StageDef[] = buildMap()): 
     path: [0],
     run: [first],
     stage: 1,
-    coins: 0,
+    coins: setup.coins,
     shop: [],
+    asc: setup.asc,
+    locked: setup.locked,
+    tally: { kills: [], elites: 0, maxCombo: 0, megas: 0, rests: 0, coins: 0 },
     status: 'playing',
     score: 0,
     relics: [],
     offer: [],
     picks: 0,
-    bonusHp: 0,
+    bonusHp: maxHp - pet.maxHp,
     ailments: { poison: 0, seal: 0, weaken: 0 },
     mega: 0,
     megaUsed: false,
@@ -139,17 +149,18 @@ export function createBattle(pet: Pet, plan: RunMap | StageDef[] = buildMap()): 
       name: pet.name,
       emoji: pet.emoji,
       element: pet.element,
-      hp: pet.maxHp,
-      maxHp: pet.maxHp,
+      hp: maxHp,
+      maxHp,
       rage: 0,
       maxRage: BALANCE.maxRage,
       shield: 0,
       power: pet.power,
       rageMul: pet.rageMul,
     },
-    enemy: createEnemy(first),
+    enemy: createEnemy(first, setup.asc),
   }
-  return { ...s, turnLeft: turnTime(s, 'player') }
+  const started = setup.startRelic ? grantRelic(s, relicPool(s, rand).find((id) => !relicOf(id)?.mechanic) ?? 'ember') : s
+  return { ...started, turnLeft: turnTime(started, 'player') }
 }
 
 /** Các lối đi (chỉ số ô ở tầng kế tiếp) từ ô đang đứng. */
@@ -161,7 +172,7 @@ export const nextOptions = (s: BattleState): number[] => s.map[s.stage - 1]?.[s.
  */
 export function nextStage(s: BattleState, rand: () => number = Math.random): BattleState {
   const cur = stageDef(s)
-  const heal = cur && isFight(cur.kind) ? Math.round(s.player.maxHp * (BALANCE.stageHeal + 0.15 * relicN(s, 'recover'))) : 0
+  const heal = cur && isFight(cur.kind) ? Math.round(s.player.maxHp * (BALANCE.stageHeal * (s.asc >= 3 ? 0.5 : 1) + 0.15 * relicN(s, 'recover'))) : 0
   const state: BattleState = {
     ...s,
     offer: [],
@@ -206,7 +217,7 @@ function startFight(s: BattleState, def: StageDef): BattleState {
     turn: 'player',
     player: { ...s.player, rage, shield: 0 },
     ailments: { poison: 0, seal: 0, weaken: 0 },
-    enemy: createEnemy(def),
+    enemy: createEnemy(def, s.asc),
   }
   return { ...next, turnLeft: turnTime(next, 'player') }
 }
@@ -229,7 +240,7 @@ export const startBombs = (s: BattleState) => relicN(s, 'powder')
 
 /** Vật phẩm còn nhận thêm được, xáo trộn ngẫu nhiên. */
 function relicPool(s: BattleState, rand: () => number): string[] {
-  const pool = RELICS.filter((r) => relicN(s, r.id) < maxStack(r.id)).map((r) => r.id)
+  const pool = RELICS.filter((r) => relicN(s, r.id) < maxStack(r.id) && !s.locked.includes(r.id)).map((r) => r.id)
   for (let i = pool.length - 1; i > 0; i--) {
     const j = Math.floor(rand() * (i + 1))
     ;[pool[i], pool[j]] = [pool[j], pool[i]]
@@ -281,7 +292,7 @@ export function openTreasure(s: BattleState, rand: () => number = Math.random): 
   const offer = pool.slice(0, 3)
   const mech = pool.find((id) => relicOf(id)?.mechanic)
   if (mech && !offer.some((id) => relicOf(id)?.mechanic)) offer[offer.length - 1] = mech
-  const state: BattleState = { ...s, coins: s.coins + coins, status: 'reward', picks: 1, offer: offer.length ? offer : ['heal'] }
+  const state: BattleState = { ...s, coins: s.coins + coins, tally: { ...s.tally, coins: s.tally.coins + coins }, status: 'reward', picks: 1, offer: offer.length ? offer : ['heal'] }
   return { state, events: [{ side: 'player', text: `+${coins} xu`, kind: 'coin' }] }
 }
 
@@ -296,7 +307,7 @@ function makeShop(s: BattleState, rand: () => number): ShopItem[] {
     ...[...stat, ...mech].map((id) => ({ id, price: (relicOf(id)?.mechanic ? BALANCE.priceMechanic : BALANCE.priceRelic) + jitter() })),
     { id: 'heal', price: BALANCE.priceHeal },
     { id: 'xp', price: BALANCE.priceXp },
-  ]
+  ].map((it) => (s.asc >= 4 ? { ...it, price: Math.round(it.price * 1.25) } : it))
 }
 
 /** Mua món thứ `i` trong cửa hàng (đủ xu, chưa bán). */
@@ -354,7 +365,7 @@ export function chooseEvent(s: BattleState, choice: number, rand: () => number =
   }
   if (out.coins) {
     const n = withGreed(state, out.coins)
-    state = { ...state, coins: state.coins + n }
+    state = { ...state, coins: state.coins + n, tally: { ...state.tally, coins: state.tally.coins + n } }
     events.push({ side: 'player', text: `+${n} xu`, kind: 'coin' })
   }
   if (out.relic) {
@@ -383,6 +394,7 @@ function eventFoe(s: BattleState, rand: () => number): StageDef {
 /** Điểm nghỉ: hồi máu hoặc nhận XP (đẩy nhanh tiến hóa), rồi sang trận kế tiếp. */
 export function chooseRest(s: BattleState, choice: 'heal' | 'xp'): Result {
   if (s.status !== 'rest') return { state: s, events: [] }
+  s = { ...s, tally: { ...s.tally, rests: s.tally.rests + 1 } }
   if (choice === 'heal') {
     const hp = Math.min(s.player.maxHp, s.player.hp + Math.round(s.player.maxHp * BALANCE.restHeal))
     return { state: nextStage({ ...s, player: { ...s.player, hp } }), events: [] }
@@ -503,7 +515,8 @@ export function applyGems(s: BattleState, side: Side, rawGems: GemCounts, combo:
   const own = rawGems[me.element]
   const others = Object.values(rawGems).reduce((a, b) => a + b, 0) - own
   const fury = combo >= 3 ? 5 * rel('fury') : 0
-  const rage = Math.round((own * BALANCE.ownRage + others * BALANCE.otherRage) * m * (me.rageMul ?? 1) * (1 + 0.25 * rel('focus')) * (mine && s.mega > 0 ? BALANCE.megaRage : 1)) + fury
+  const locked = !mine && (me as EnemyState).rageLock > 0
+  const rage = locked ? 0 : Math.round((own * BALANCE.ownRage + others * BALANCE.otherRage) * m * (me.rageMul ?? 1) * (1 + 0.25 * rel('focus')) * (mine && s.mega > 0 ? BALANCE.megaRage : 1)) + fury
   if (rage > 0) {
     me.rage = clamp(me.rage + rage, 0, me.maxRage)
     events.push({ side, text: `+${rage} Nộ`, kind: 'rage' })
@@ -525,6 +538,7 @@ export function applyGems(s: BattleState, side: Side, rawGems: GemCounts, combo:
     events.push(...enemyGainXp(me as EnemyState, ((total - own) * BALANCE.xpGem + own * BALANCE.xpOwnGem) * m))
   }
   let next: BattleState = { ...s, score, [side]: me, [foeSide]: foe }
+  if (mine && combo > s.tally.maxCombo) next = { ...next, tally: { ...s.tally, maxCombo: combo } }
   if (mine) {
     // XP từ ngọc xếp được: ngọc cùng hệ với pet nhiều hơn, combo nhân thêm
     const total = Object.values(rawGems).reduce((a, b) => a + b, 0)
@@ -541,16 +555,37 @@ export const canUseSkill = (s: BattleState) => s.status === 'playing' && s.turn 
 /** Kẻ địch tung chiêu khi đầy Nộ và đã tụ lực đủ lượt. */
 export const canEnemyCast = (s: BattleState) => s.status === 'playing' && s.turn === 'enemy' && s.enemy.rage >= s.enemy.maxRage && s.enemy.winding >= s.enemy.windupNeed
 
+/** Hệ số Mega cho chiêu (sát thương, hồi máu, giáp); 1 khi không ở dạng Mega. */
+const megaSkillMul = (s: BattleState) => (s.mega > 0 ? BALANCE.megaSkill : 1)
+
+/**
+ * Chiêu hiện tại như người chơi thấy: dạng Mega đổi tên ("Mega · …"), các con số nhân hệ số Mega,
+ * Mega hệ Mộc thêm khoá Nộ kẻ địch. Dùng cho nút kỹ năng và chữ nổi.
+ */
+export function skillInfo(s: BattleState): { name: string; desc: string; mega: boolean } {
+  const k = currentForm(s).skill
+  const mega = s.mega > 0
+  const mul = megaSkillMul(s)
+  const parts: string[] = []
+  if (k.damage) parts.push(`Gây ${Math.round(k.damage * mul * (1 + 0.3 * relicN(s, 'might')))} sát thương${(k.hits ?? 1) > 1 ? ` x${k.hits}` : ''}`)
+  if (k.stun) parts.push('kẻ địch mất 1 lượt')
+  if (k.healPct) parts.push(`hồi ${Math.round(k.healPct * mul * 100)}% HP`)
+  if (k.shield) parts.push(`+${Math.round(k.shield * mul)} giáp`)
+  if (mega && k.stun) parts.push(`khoá Nộ kẻ địch ${BALANCE.megaRageLock} lượt`)
+  return { name: mega ? `Mega · ${k.name}` : k.name, desc: parts.join(', '), mega }
+}
+
 export function useSkill(s: BattleState): Result {
   if (!canUseSkill(s)) return { state: s, events: [] }
   const k = currentForm(s).skill
+  const mul = megaSkillMul(s)
   const events: FloatEvent[] = []
   const enemy = { ...s.enemy }
   const player = { ...s.player, rage: 0 }
 
   if (k.damage) {
     const mu = sideMatchup(s, 'player')
-    const dmg = Math.round(k.damage * mu * (1 + 0.3 * relicN(s, 'might')) * (s.mega > 0 ? BALANCE.megaSkill : 1))
+    const dmg = Math.round(k.damage * mu * (1 + 0.3 * relicN(s, 'might')) * mul)
     for (let i = 0; i < (k.hits ?? 1); i++) {
       const dm = dealDamage(enemy, dmg)
       events.push(...damageEvents('enemy', dm, 'skill'), ...windupHit(enemy, dm.lost))
@@ -558,17 +593,23 @@ export function useSkill(s: BattleState): Result {
     events.push(...matchupEvent('enemy', mu))
   }
   if (k.healPct) {
-    const heal = Math.round(player.maxHp * k.healPct)
+    const heal = Math.round(player.maxHp * k.healPct * mul)
     player.hp = Math.min(player.maxHp, player.hp + heal)
     events.push({ side: 'player', text: `+${heal}`, kind: 'heal' })
   }
   if (k.shield) {
-    player.shield = Math.min(BALANCE.maxShield + 10 * relicN(s, 'bulwark'), player.shield + k.shield)
-    events.push({ side: 'player', text: `+${k.shield} Giáp`, kind: 'shield' })
+    const sh = Math.round(k.shield * mul)
+    player.shield = Math.min(BALANCE.maxShield + 10 * relicN(s, 'bulwark'), player.shield + sh)
+    events.push({ side: 'player', text: `+${sh} Giáp`, kind: 'shield' })
   }
   if (k.stun) {
     enemy.stunned = true
     events.push({ side: 'enemy', text: 'Choáng!', kind: 'combo' }, ...cancelWindup(enemy))
+    // Mega hệ Mộc: dây leo trói luôn nguồn Nộ, kẻ địch không nạp được Nộ ở lượt kế tiếp của nó
+    if (s.mega > 0) {
+      enemy.rageLock = Math.max(enemy.rageLock, BALANCE.megaRageLock)
+      events.push({ side: 'enemy', text: 'Khoá Nộ!', kind: 'combo' })
+    }
   }
   return finalize({ ...s, player, enemy }, events)
 }
@@ -588,7 +629,7 @@ export function activateMega(s: BattleState): Result {
     shield: Math.min(BALANCE.maxShield + 10 * relicN(s, 'bulwark'), s.player.shield + BALANCE.megaShield),
   }
   return {
-    state: { ...s, player, mega: BALANCE.megaTurns, megaUsed: true },
+    state: { ...s, player, mega: BALANCE.megaTurns, megaUsed: true, tally: { ...s.tally, megas: s.tally.megas + 1 } },
     events: [
       { side: 'player', text: `Mega ${s.player.name}!`, kind: 'skill' },
       { side: 'player', text: `+${heal}`, kind: 'heal' },
@@ -678,6 +719,7 @@ export function passTurn(s: BattleState): Result {
   if (s.status !== 'playing') return { state: s, events: [] }
   const events: FloatEvent[] = []
   let state: BattleState = s
+  if (s.turn === 'enemy' && s.enemy.rageLock > 0) state = { ...state, enemy: { ...state.enemy, rageLock: state.enemy.rageLock - 1 } }
   if (s.turn === 'player') {
     const a = s.ailments
     const megaLeft = Math.max(0, s.mega - 1)
@@ -725,7 +767,9 @@ function finalize(s: BattleState, events: FloatEvent[]): Result {
       const xp = (BALANCE.xpKill + (s.stage - 1) * BALANCE.xpKillStep) * (s.enemy.elite ? BALANCE.eliteXp : 1)
       const g = gainXp(state, xp)
       const coins = coinReward(state)
-      state = { ...g.state, coins: g.state.coins + coins }
+      const t = g.state.tally
+      const tally = { ...t, kills: [...t.kills, stageDef(s)?.enemy ?? s.enemy.id], elites: t.elites + (s.enemy.elite ? 1 : 0), coins: t.coins + coins }
+      state = { ...g.state, coins: g.state.coins + coins, tally }
       events = [...events, ...g.events, ...(coins > 0 ? [{ side: 'player', text: `+${coins} xu`, kind: 'coin' } as FloatEvent] : [])]
     }
   }

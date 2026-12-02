@@ -89,6 +89,8 @@ export interface EnemyState extends Combatant {
   windupDmg: number
   /** đã cuồng nộ (chỉ một lần) */
   enraged: boolean
+  /** số lượt (của chính nó) kẻ địch không nạp được Nộ: Mega hệ Mộc khoá Nộ */
+  rageLock: number
   /** dạng tiến hóa hiện tại (0, 1, 2) và XP tích lũy trong trận (từ ngọc xếp được và theo thời gian) */
   form: number
   xp: number
@@ -134,6 +136,17 @@ export interface ShopItem {
   sold?: boolean
 }
 
+export interface RunTally {
+  /** id kẻ địch đã hạ (theo điểm dừng) */
+  kills: string[]
+  elites: number
+  maxCombo: number
+  megas: number
+  rests: number
+  /** tổng xu kiếm được */
+  coins: number
+}
+
 export type Status = 'playing' | 'stageClear' | 'reward' | 'rest' | 'map' | 'shop' | 'event' | 'treasure' | 'won' | 'lost'
 
 export interface BattleState {
@@ -152,6 +165,11 @@ export interface BattleState {
   coins: number
   /** hàng của cửa hàng đang ghé */
   shop: ShopItem[]
+  /** bậc khó (0 = thường) và các vật phẩm chưa mở khoá (không xuất hiện trong chuyến đi) */
+  asc: number
+  locked: string[]
+  /** thống kê chuyến đi (sổ tay, thành tựu, Tinh Thạch) */
+  tally: RunTally
   /** sự kiện đang gặp và kết quả sau khi chọn */
   event?: { id: string; result?: string }
   status: Status
