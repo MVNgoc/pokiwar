@@ -3,6 +3,8 @@ import { Canvas } from '@react-three/fiber'
 import Backdrop from './Backdrop'
 import ElementDot from './ElementDot'
 import HelpPanel, { HelpButton } from './HelpPanel'
+import { HoloCard } from './Holo'
+import { ELEMENT_INFO } from '../game/constants'
 import { GENERATIONS, PETS } from '../game/pets'
 import type { Pet } from '../game/types'
 import Creature from '../three/Creature'
@@ -41,14 +43,14 @@ function statsOf(pet: Pet): Stat[] {
   ]
 }
 
-function StatBar({ label, pct, text, color }: Stat) {
+function StatBar({ label, pct, text }: Stat) {
   return (
-    <div className="flex items-center gap-2 text-xs">
-      <span className="w-28 shrink-0 text-amber-100/80">{label}</span>
-      <div className="h-3 flex-1 overflow-hidden rounded-full bg-black/50">
-        <div className={`h-full rounded-full ${color} [transition:width_300ms_ease-out]`} style={{ width: `${Math.min(100, Math.max(0, pct * 100))}%` }} />
+    <div className="grid grid-cols-[7.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-[11px] uppercase tracking-wide text-dim">
+      <span className="truncate">{label}</span>
+      <div className="bar-skew h-1.5">
+        <div data-el className="h-full [background:linear-gradient(90deg,var(--f3),var(--f2),var(--f1))] [transition:width_300ms_ease-out]" style={{ width: `${Math.min(100, Math.max(0, pct * 100))}%` }} />
       </div>
-      <span className="w-20 shrink-0 text-right font-bold">{text}</span>
+      <span className="text-right font-num text-[13px] font-bold normal-case text-white">{text}</span>
     </div>
   )
 }
@@ -63,78 +65,99 @@ export default function PetSelect({ onPick }: { onPick: (pet: Pet) => void }) {
   }, [gen]) // eslint-disable-line react-hooks/exhaustive-deps
   // đổi thế hệ: giữ nguyên hệ đang chọn (Mộc / Hỏa / Thủy) nếu có
   const pickGen = (g: number) => setSel(PETS.find((p) => p.gen === g && p.element === sel.element) ?? PETS.find((p) => p.gen === g)!)
+  const sk = sel.skill
+  const dmg = (sk.damage ?? 0) * (sk.hits ?? 1)
   return (
     <div className="relative h-dvh overflow-hidden text-white">
     <Backdrop theme={THEMES[0]} />
-    <div className="relative z-10 mx-auto flex h-full max-w-xl flex-col gap-2 p-3 lg:max-w-6xl lg:gap-10 lg:p-8">
-      <div className="relative">
-        <h1 className="text-center text-2xl font-black text-amber-300 [text-shadow:0_3px_6px_rgba(0,0,0,.55)] lg:text-4xl">PokéGem</h1>
+    <div className="relative z-10 mx-auto flex h-full max-w-xl flex-col gap-3 p-3 lg:max-w-6xl lg:gap-8 lg:p-8">
+      <div className="relative flex justify-center">
+        <h1 className="foil-text font-display text-3xl [filter:drop-shadow(0_3px_0_#000)] lg:text-5xl">PokéGem</h1>
         <HelpButton onClick={() => setHelp(true)} className="absolute right-0 top-1/2 -translate-y-1/2" />
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 lg:h-[min(72dvh,640px)] lg:flex-none lg:flex-row lg:gap-6">
-      <div style={{ backgroundImage: `url(${bgUrl(THEMES[0])})` }} className="relative h-[34dvh] min-h-[190px] shrink-0 overflow-hidden rounded-xl border-2 border-amber-900 bg-cover bg-bottom shadow-xl lg:h-auto lg:min-h-0 lg:flex-1 lg:rounded-3xl lg:border-4">
-        <Canvas className="!absolute inset-0" dpr={[1, 1.5]} flat gl={{ alpha: true, antialias: true }} camera={{ fov: 32, position: [0, 1.5, 8.6] }} onCreated={({ camera }) => camera.lookAt(0, 0.95, 0)}>
-          <CharacterLights />
-          <Suspense fallback={null}>
-            <Platform position={[0, 0, 0]} color={GEM_COLOR[sel.element]} element={sel.element} />
-            <Creature key={sel.id} id={sel.id} position={[0, 0, 0]} dir={1} spin enterKey={sel.id} />
-          </Suspense>
-        </Canvas>
-        <div className="absolute inset-x-0 bottom-1 text-center text-sm font-black text-white [text-shadow:0_2px_3px_#000] lg:bottom-3 lg:text-xl">{sel.name}</div>
-      </div>
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-3 lg:flex-none lg:flex-row lg:items-stretch lg:justify-center lg:gap-10">
+      {/* lá bài của pet đang chọn: cảnh 3D nằm trong khung tranh */}
+      <HoloCard key={sel.id} el={sel.element} className="aspect-[63/88] h-[40dvh] min-h-[220px] shrink-0 lg:h-[min(72dvh,640px)]" innerClassName="flex flex-col gap-1.5 p-2 lg:gap-2.5 lg:p-3.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <span className="truncate font-display text-sm lg:text-2xl">{sel.name}</span>
+          <span data-el={sel.element} className="shrink-0 font-num text-xs font-bold text-[var(--f1)] lg:text-lg">{sel.maxHp} HP</span>
+        </div>
+        <div data-el={sel.element} style={{ backgroundImage: `url(${bgUrl(THEMES[0])})` }} className="relative min-h-0 flex-1 overflow-hidden rounded bg-cover bg-bottom shadow-[inset_0_0_0_2px_rgba(255,255,255,.35)]">
+          <Canvas className="!absolute inset-0" dpr={[1, 1.5]} flat gl={{ alpha: true, antialias: true }} camera={{ fov: 32, position: [0, 1.5, 8.6] }} onCreated={({ camera }) => camera.lookAt(0, 0.95, 0)}>
+            <CharacterLights />
+            <Suspense fallback={null}>
+              <Platform position={[0, 0, 0]} color={GEM_COLOR[sel.element]} element={sel.element} />
+              <Creature key={sel.id} id={sel.id} position={[0, 0, 0]} dir={1} spin enterKey={sel.id} />
+            </Suspense>
+          </Canvas>
+        </div>
+        <div className="flex items-center justify-between text-[9px] uppercase tracking-wider text-dim lg:text-xs">
+          <span className="flex items-center gap-1"><ElementDot element={sel.element} size={12} /> Hệ {ELEMENT_INFO[sel.element].label}</span>
+          <span>Thế hệ {sel.gen}</span>
+        </div>
+        <div data-el={sel.element} className="flex items-center justify-between gap-2 border-t border-white/15 pt-1 text-[11px] font-extrabold lg:pt-2 lg:text-base">
+          <span className="truncate">{sk.name}</span>
+          {dmg > 0 && <span className="font-num text-sm text-[var(--f1)] lg:text-2xl">{dmg}</span>}
+        </div>
+        <div className="flex justify-center gap-1 text-[9px] text-dim lg:text-xs">
+          {sel.forms.map((f, i) => (
+            <span key={f.id} className="flex items-center gap-1">
+              {i > 0 && <span className="opacity-50">›</span>}
+              <span className={i === 0 ? 'text-white' : ''}>{f.name}</span>
+            </span>
+          ))}
+        </div>
+      </HoloCard>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-2 lg:w-[440px] lg:flex-none">
-      <div className="flex shrink-0 justify-center gap-1.5">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 lg:w-[440px] lg:flex-none">
+      <div className="flex shrink-0 justify-center gap-1 lg:gap-1.5">
         {GENERATIONS.map((g) => (
           <button
             key={g}
             onClick={() => pickGen(g)}
-            className={`rounded-full px-3 py-1 text-xs font-black transition active:scale-95 ${g === gen ? 'bg-amber-400 text-black' : 'bg-stone-800 text-amber-100/80'}`}
+            className={`tag whitespace-nowrap px-2 py-1 text-[11px] font-extrabold lg:px-3 lg:text-xs transition active:scale-95 ${g === gen ? 'bg-gradient-to-r from-violet to-cyan text-night' : 'bg-night-3/80 text-dim hover:text-white'}`}
           >
-            Thế hệ {g}
+            <span>Thế hệ {g}</span>
           </button>
         ))}
       </div>
 
-      {/* chọn pokemon: ảnh nhỏ làm nút */}
+      {/* chọn pokemon: lá bài nhỏ */}
       <div className="flex shrink-0 justify-center gap-3">
         {inGen.map((pet) => (
           <button
             key={pet.id}
+            data-el={pet.element}
             onClick={() => setSel(pet)}
             aria-label={pet.name}
             title={pet.name}
-            className={`relative h-24 w-24 overflow-hidden rounded-2xl border-4 bg-stone-900/80 p-1 transition active:scale-95 ${pet.id === sel.id ? 'border-amber-400 shadow-[0_0_18px_#fbbf24aa]' : 'border-stone-700 opacity-80 hover:opacity-100'}`}
+            className={`aspect-[63/88] w-16 rounded-md p-[3px] transition active:scale-95 lg:w-20 [background:linear-gradient(135deg,var(--f1),var(--f3))] ${pet.id === sel.id ? 'shadow-[0_0_0_2px_#fff,0_0_18px_var(--f2)]' : 'opacity-55 hover:opacity-90'}`}
           >
-            <PetThumb pet={pet} />
-            <span className="absolute bottom-1 right-1"><ElementDot element={pet.element} size={20} /></span>
+            <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-[4px] p-1 [background:radial-gradient(circle_at_50%_60%,var(--f2),var(--f3))]">
+              <PetThumb pet={pet} />
+            </span>
           </button>
         ))}
       </div>
 
       {/* thông tin và chỉ số của pokemon đang chọn */}
-      <div className="flex flex-1 flex-col gap-3 overflow-y-auto rounded-2xl border-2 border-amber-900/60 bg-stone-900/85 p-4">
-        <div className="flex items-center gap-2 text-xl font-black">
-          <ElementDot element={sel.element} size={28} />
-          {sel.name}
-        </div>
-        <div className="text-xs text-amber-100/70">{sel.desc}</div>
-        <div className="text-xs text-sky-300">Tiến hóa: {sel.forms.map((f) => f.name).join(' › ')}</div>
+      <div className="panel flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+        <div className="text-xs text-dim">{sel.desc}</div>
         <div className="space-y-2">
           {statsOf(sel).map((st) => (
             <StatBar key={st.label} {...st} />
           ))}
         </div>
-        <div className="mt-auto rounded-xl bg-black/30 p-2 text-xs text-yellow-300">
-          <div className="flex items-center gap-1.5 font-bold">
-            <ElementDot element={sel.element} size={16} /> {sel.skill.name}
+        <div data-el={sel.element} className="mt-auto border-l-4 border-[var(--f2)] bg-black/30 px-3 py-2 text-xs">
+          <div className="flex items-center gap-1.5 font-display text-[13px] text-[var(--f1)]">
+            <ElementDot element={sel.element} size={16} /> {sk.name}
           </div>
-          <div className="text-yellow-100/80">{sel.skill.desc}</div>
+          <div className="mt-0.5 text-white/80">{sk.desc}</div>
         </div>
       </div>
 
-      <button onClick={() => onPick(sel)} className="shrink-0 rounded-xl bg-gradient-to-b from-amber-400 to-orange-600 py-3 text-lg font-black text-black shadow-lg active:scale-[.98] lg:py-4 lg:text-xl">
+      <button onClick={() => onPick(sel)} className="btn-foil shrink-0 py-3.5 text-lg lg:py-4 lg:text-xl">
         Chơi với {sel.name}
       </button>
       </div>
