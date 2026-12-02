@@ -16,6 +16,12 @@ export function HoloCard({ el, className = '', innerClassName = '', tilt = true,
     const y = (e.clientY - r.top) / r.height
     card.style.setProperty('--mx', `${(x * 100).toFixed(1)}%`)
     card.style.setProperty('--my', `${(y * 100).toFixed(1)}%`)
+    // vị trí trên trục của dải màu chéo 115° (hướng sang phải, chếch xuống 25°) để dải đi qua đúng chỗ con trỏ
+    const dx = Math.sin((115 * Math.PI) / 180)
+    const dy = -Math.cos((115 * Math.PI) / 180)
+    const len = r.width * dx + r.height * dy
+    const gp = ((e.clientX - r.left - r.width / 2) * dx + (e.clientY - r.top - r.height / 2) * dy) / len + 0.5
+    card.style.setProperty('--gp', `${(gp * 100).toFixed(1)}%`)
     if (tilt && !reduce) {
       card.style.setProperty('--rx', `${((0.5 - y) * 14).toFixed(1)}deg`)
       card.style.setProperty('--ry', `${((x - 0.5) * 18).toFixed(1)}deg`)
@@ -27,6 +33,7 @@ export function HoloCard({ el, className = '', innerClassName = '', tilt = true,
     if (!card) return
     card.style.removeProperty('--mx')
     card.style.removeProperty('--my')
+    card.style.removeProperty('--gp')
     card.style.setProperty('--rx', '0deg')
     card.style.setProperty('--ry', '0deg')
     setHover(false)
