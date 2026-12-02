@@ -8,23 +8,23 @@ export function HelpButton({ onClick, className = '' }: { onClick: () => void; c
     <button
       onClick={onClick}
       aria-label="Hướng dẫn"
-      className={`flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-sm font-black text-amber-200 ring-1 ring-amber-200/40 active:scale-95 ${className}`}
+      className={`btn-icon h-9 w-9 font-display text-sm ${className}`}
     >
       ?
     </button>
   )
 }
 
-const I = ({ n }: { n: IconName }) => <Icon name={n} size={13} className="mx-0.5 text-yellow-300" />
+const I = ({ n }: { n: IconName }) => <Icon name={n} size={13} className="mx-0.5 text-foil-1" />
 
 /** Bảng hướng dẫn và lưu ý: gom ở một chỗ để màn chơi gọn. */
 export default function HelpPanel({ onClose, inBattle = false }: { onClose: () => void; inBattle?: boolean }) {
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" onClick={onClose}>
-      <div className="max-h-[88dvh] w-full max-w-sm overflow-y-auto rounded-2xl border-2 border-amber-700 bg-stone-950 p-4 text-sm text-amber-50 shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="panel max-h-[88dvh] w-full max-w-sm overflow-y-auto p-4 text-sm" onClick={(e) => e.stopPropagation()}>
         <div className="mb-2 flex items-center justify-between">
-          <h2 className="text-lg font-black text-amber-300">Hướng dẫn</h2>
-          <button onClick={onClose} aria-label="Đóng" className="rounded-full bg-stone-800 px-2.5 py-0.5 text-base font-bold">
+          <h2 className="foil-text font-display text-xl">Hướng dẫn</h2>
+          <button onClick={onClose} aria-label="Đóng" className="btn-icon h-8 w-8 text-base font-bold">
             ✕
           </button>
         </div>
@@ -39,7 +39,7 @@ export default function HelpPanel({ onClose, inBattle = false }: { onClose: () =
         </Section>
 
         <Section title="Chuyến đi">
-          <li>Mỗi ván là một chuyến 8-10 điểm dừng, mỗi ván một khác. Thanh ô tròn phía trên cho biết bạn đang ở đâu.</li>
+          <li>Mỗi ván là một chuyến 8-10 điểm dừng, mỗi ván một khác. Hàng lá bài nhỏ phía trên cho biết bạn đang ở đâu.</li>
           <li><I n="sword" /> trận thường · <I n="skull" /> Tinh anh (mạnh hơn, được chọn 2 phần thưởng) · <I n="camp" /> điểm nghỉ (hồi máu hoặc nhận XP) · <I n="crown" /> Boss cuối.</li>
           <li>Thắng trận được chọn 1 trong 3 vật phẩm (hoặc nghỉ ngơi). Vật phẩm cộng dồn, mỗi loại tối đa 3 lần.</li>
           <li>Một số trận có luật riêng: <I n="timer" /> giới hạn lượt (quá hạn kẻ địch cuồng nộ), <I n="swirl" /> một hệ ngọc mạnh lên, <I n="bolt" /> đồng hồ lượt rút ngắn.</li>
@@ -100,8 +100,8 @@ export default function HelpPanel({ onClose, inBattle = false }: { onClose: () =
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="mt-3">
-      <h3 className="mb-1 text-xs font-black uppercase tracking-wide text-yellow-300">{title}</h3>
-      <ul className="list-disc space-y-1 pl-4 text-[13px] text-amber-100/90 marker:text-amber-500">{children}</ul>
+      <h3 className="mb-1 font-display text-xs tracking-wide text-cyan">{title}</h3>
+      <ul className="list-disc space-y-1 pl-4 text-[13px] text-white/85 marker:text-violet">{children}</ul>
     </div>
   )
 }

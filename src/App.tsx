@@ -30,25 +30,25 @@ function GameView({ pet, onChangePet }: { pet: Pet; onChangePet: () => void }) {
   }, [status, boss])
   useEffect(() => () => stopMusic(), [])
   return (
-    <div className="relative h-dvh overflow-hidden bg-stone-950 text-white">
+    <div className="relative h-dvh overflow-hidden bg-night text-white">
       <Backdrop theme={themeOf(g.battle.stage)} />
-      <div className="relative z-10 mx-auto flex h-full w-full max-w-xl flex-col bg-stone-950 lg:max-w-[1800px] lg:flex-row lg:gap-4 lg:bg-transparent lg:p-4">
+      <div className="relative z-10 mx-auto flex h-full w-full max-w-xl flex-col bg-night lg:max-w-[1800px] lg:flex-row lg:gap-4 lg:bg-transparent lg:p-4">
       <BattleScreen battle={g.battle} floats={g.floats} busy={g.busy} hitFlash={g.hitFlash} shaking={g.shaking} attacker={g.attacker} cast={g.cast} megaFx={g.megaFx} best={g.best} newBest={g.newBest} onSkill={g.useSkill} onMega={g.doMega} onReward={g.chooseReward} onRest={g.chooseRest} onRestart={g.restart} onChangePet={onChangePet} onHelp={() => setHelp(true)} onHome={() => (g.battle.status === 'won' || g.battle.status === 'lost' ? onChangePet() : setLeave(true))} muted={muted} onToggleMute={toggleMute} />
-      <div className="flex flex-col items-center justify-center gap-1.5 border-t-4 border-amber-900 bg-gradient-to-b from-amber-950 to-stone-950 p-2 lg:self-center lg:rounded-3xl lg:border-4 lg:p-5 lg:shadow-2xl">
+      <div className="flex flex-col items-center justify-center gap-1.5 border-t-2 border-violet/40 bg-gradient-to-b from-night-2 to-night p-2 lg:self-center lg:rounded-2xl lg:border-0 lg:p-5 lg:shadow-2xl lg:ring-2 lg:ring-violet/40">
         <Board board={g.board} clearing={g.clearing} locked={g.busy || g.battle.status !== 'playing' || g.battle.turn !== 'player'} notice={g.notice} hint={g.enemyPick} blink={g.hintMove} dim={g.battle.status === 'playing' && g.battle.turn === 'enemy'} onSwap={g.trySwap} />
       </div>
       </div>
       {help && <HelpPanel inBattle onClose={() => setHelp(false)} />}
       {leave && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3" onClick={() => setLeave(false)}>
-          <div className="w-full max-w-xs rounded-2xl border-2 border-amber-700 bg-stone-950 p-4 text-center shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="text-lg font-black text-amber-300">Về trang chủ?</div>
-            <div className="mt-1 text-sm text-amber-100">Chuyến đi hiện tại sẽ bị bỏ và không được tính điểm.</div>
-            <div className="mt-3 flex justify-center gap-2">
-              <button onClick={() => setLeave(false)} className="rounded-lg bg-stone-200 px-4 py-2 font-bold text-black">
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-night/80 p-3" onClick={() => setLeave(false)}>
+          <div className="panel w-full max-w-xs p-5 text-center" onClick={(e) => e.stopPropagation()}>
+            <div className="foil-text font-display text-xl">Về trang chủ?</div>
+            <div className="mt-1 text-sm text-dim">Chuyến đi hiện tại sẽ bị bỏ và không được tính điểm.</div>
+            <div className="mt-4 flex justify-center gap-3">
+              <button onClick={() => setLeave(false)} className="btn-ghost px-4 py-2">
                 Ở lại
               </button>
-              <button onClick={onChangePet} className="rounded-lg bg-red-500 px-4 py-2 font-bold text-white">
+              <button onClick={onChangePet} className="btn-foil px-4 py-2.5 text-sm [--c1:#ffb0b8] [--c2:#e0303d] [--c3:#6e1020] !text-white">
                 Về trang chủ
               </button>
             </div>

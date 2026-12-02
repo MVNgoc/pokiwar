@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { canMega, canUseSkill, currentForm, nextEvolveXp, stageRule, turnTime } from '../game/combat'
 import { BALANCE, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
@@ -12,6 +12,7 @@ import ElementDot from './ElementDot'
 import Icon, { type IconName } from './Icon'
 import { HelpButton } from './HelpPanel'
 import StatusBars from './StatusBars'
+import { FlipCard } from './Holo'
 
 interface Props {
   battle: BattleState
@@ -37,17 +38,18 @@ interface Props {
 }
 
 const FLOAT_COLOR: Record<FloatText['kind'], string> = {
-  damage: 'text-red-400',
-  heal: 'text-green-300',
-  shield: 'text-amber-300',
-  rage: 'text-orange-300',
-  skill: 'text-yellow-300 text-4xl',
-  combo: 'text-fuchsia-300',
-  xp: 'text-sky-300 text-base',
+  damage: 'font-num text-[#ffcf6b] text-2xl [text-shadow:0_2px_2px_#000]',
+  heal: 'font-num text-[#8bf7a6] [text-shadow:0_2px_2px_#000]',
+  shield: 'font-num text-cyan [text-shadow:0_2px_2px_#000]',
+  rage: 'font-num text-[#ff9a3c] [text-shadow:0_2px_2px_#000]',
+  skill: 'font-display text-white text-3xl [text-shadow:3px_3px_0_#ff3d6e,5px_5px_0_#3a0d2a]',
+  combo: 'font-display text-white text-2xl -rotate-6 [text-shadow:2px_2px_0_#ff3d6e,4px_4px_0_#3a0d2a]',
+  xp: 'font-num text-violet text-base [text-shadow:0_2px_2px_#000]',
 }
 
 interface FighterProps {
   name: React.ReactNode
+  el: string
   side: 'left' | 'right'
   /** đang có lượt */
   active: boolean
@@ -58,36 +60,67 @@ interface FighterProps {
 
 function Chip({ text, tone, icon }: { text: string; tone: string; icon: IconName }) {
   return (
-    <span className={`inline-flex items-center gap-0.5 rounded-full px-1.5 py-px text-[10px] font-bold leading-tight text-white shadow ${tone}`}>
-      <Icon name={icon} size={10} />
-      {text}
+    <span className={`tag px-1.5 py-px text-[10px] font-bold leading-tight text-white shadow ${tone}`}>
+      <span>
+        <Icon name={icon} size={10} />
+        {text}
+      </span>
     </span>
   )
 }
 
 /** Phần giao diện (HTML) của mỗi bên: tên, thanh máu/Nộ/đồng hồ và chữ sát thương nổi. Nhân vật 3D vẽ ở lớp phía sau. */
-function Fighter({ name, side, active, floats, badges, children }: FighterProps) {
+function Fighter({ name, el, side, active, floats, badges, children }: FighterProps) {
   return (
-    <div className={`relative flex w-[36%] max-w-[220px] flex-col items-center gap-1 transition-[opacity,filter] duration-300 lg:max-w-[300px] ${side === 'left' ? 'ml-[max(8px,calc(14%-min(18%,var(--half))))]' : 'mr-[max(8px,calc(14%-min(18%,var(--half))))]'} ${active ? '' : 'opacity-75 saturate-50'}`}>
-      <div className={`rounded-full bg-black/45 px-2 text-xs font-bold lg:px-3 lg:py-0.5 lg:text-base ${active ? 'text-yellow-300' : 'text-amber-100'}`}>
-        {active ? '▶ ' : ''}
-        {name}
-      </div>
-      {badges && <div className="flex flex-wrap justify-center gap-0.5">{badges}</div>}
+    <div className={`relative flex w-[38%] max-w-[230px] flex-col items-center gap-1 transition-[opacity,filter] duration-300 lg:max-w-[300px] ${side === 'left' ? 'ml-[max(8px,calc(14%-min(18%,var(--half))))]' : 'mr-[max(8px,calc(14%-min(18%,var(--half))))]'} ${active ? '' : 'opacity-80 saturate-50'}`}>
+      {badges && <div className="flex flex-wrap justify-center gap-1">{badges}</div>}
       {/* chỗ trống để nhân vật 3D hiện ra phía sau */}
       <div className="h-[clamp(80px,19dvh,140px)] w-full lg:h-[clamp(140px,22dvh,210px)]" />
       <div className="relative w-full">
+      <div data-el={el} className={`hud-plate relative w-full px-2.5 pb-2 pt-1.5 lg:px-3.5 lg:pb-2.5 ${active ? 'brightness-110' : ''}`}>
+        <div className="mb-1 flex items-center gap-1.5 font-display text-[11px] leading-tight lg:text-base">
+          {active && <span className="text-[var(--f1)]">▶</span>}
+          {name}
+        </div>
         {children}
+      </div>
         {floats.map((f) => (
           <span
             key={f.id}
-            className={`float-up pointer-events-none absolute bottom-full text-xl font-black [text-shadow:0_2px_2px_#000] ${FLOAT_COLOR[f.kind]}`}
+            className={`float-up pointer-events-none absolute bottom-full text-xl font-black ${FLOAT_COLOR[f.kind]}`}
             style={{ left: `${f.x}%`, '--dx': `${(f.x - 50) * 0.8}px` } as React.CSSProperties}
           >
             {f.text}
           </span>
         ))}
       </div>
+    </div>
+  )
+}
+
+/** Chọn phần thưởng: các lá bài úp, lật dần từng lá, bấm lá đã lật để chọn. */
+function RewardCards({ offer, relics, onReward }: { offer: string[]; relics: string[]; onReward: (id: string) => void }) {
+  const [shown, setShown] = useState(0)
+  const key = offer.join('|')
+  useEffect(() => {
+    setShown(0)
+    const ts = offer.map((_, i) => setTimeout(() => setShown(i + 1), 250 + i * 220))
+    return () => ts.forEach(clearTimeout)
+  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="flex flex-wrap justify-center gap-3">
+      {offer.map((id, i) => {
+        const r = relicOf(id)
+        const n = relics.filter((x) => x === id).length
+        return (
+          <FlipCard key={id + i} open={shown > i} el={r ? 'gold' : 'moc'} onClick={() => onReward(id)} label={r?.name ?? 'Nghỉ ngơi'} className="aspect-[63/88] w-[104px] transition-transform hover:-translate-y-1 lg:w-[132px]">
+            <Icon name={r?.icon ?? 'heart'} size={30} className="mt-1 text-[var(--f1)]" />
+            <span className="font-display text-[12px] leading-tight lg:text-sm">{r?.name ?? 'Nghỉ ngơi'}</span>
+            <span className="text-[10.5px] leading-snug text-dim lg:text-xs">{r?.desc ?? `Hồi ${Math.round(BALANCE.rewardHeal * 100)}% máu tối đa`}</span>
+            {n > 0 && <span className="mt-auto font-num text-[10px] text-cyan">đang có x{n}</span>}
+          </FlipCard>
+        )
+      })}
     </div>
   )
 }
@@ -108,7 +141,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
   const theme = themeOf(stage)
   return (
     <div
-      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pt-2 lg:rounded-3xl lg:border-4 lg:border-amber-900 lg:px-6 lg:pt-4 lg:shadow-2xl ${shaking ? 'animate-shake' : ''}`}
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden px-3 pt-2 lg:rounded-2xl lg:px-6 lg:pt-4 lg:shadow-2xl lg:ring-2 lg:ring-violet/40 ${shaking ? 'animate-shake' : ''}`}
       style={{ background: `url(${bgUrl(theme)}) center bottom / cover no-repeat, ${theme.skyMid}` }}
     >
       <ArenaScene battle={battle} hitFlash={hitFlash} attacker={attacker} cast={cast} megaFx={megaFx} />
@@ -117,30 +150,36 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
           <div className="mega-glow absolute inset-0" />
           <div className="mega-white absolute inset-0" />
           <div className="absolute inset-x-0 top-[28%] flex justify-center">
-            <span className="mega-title bg-gradient-to-r from-pink-300 via-yellow-200 to-fuchsia-300 bg-clip-text text-4xl font-black tracking-wide text-transparent [filter:drop-shadow(0_2px_6px_#a21caf)]">
+            <span className="mega-title bg-gradient-to-r from-pink-300 via-yellow-200 to-fuchsia-300 bg-clip-text font-display text-4xl tracking-wide text-transparent [filter:drop-shadow(0_2px_6px_#a21caf)]">
               MEGA TIẾN HÓA!
             </span>
           </div>
         </div>
       )}
 
-      <div className="relative z-10 flex justify-between gap-2 text-xs font-bold text-amber-100">
-        <span className="rounded-full bg-black/35 px-2 py-0.5 lg:text-sm">
-          {enemy.boss && !rest ? (
-            <>
-              <Icon name="crown" size={14} className="text-yellow-300" /> BOSS · {theme.name}
-            </>
-          ) : (
-            `Màn ${stage}/${total} · ${theme.name}`
-          )}
+      <div className="relative z-10 flex justify-between gap-2 text-xs font-bold">
+        <span className="tag bg-night/75 px-2.5 py-0.5 lg:text-sm">
+          <span>
+            {enemy.boss && !rest ? (
+              <>
+                <Icon name="crown" size={14} className="text-foil-1" /> <b className="foil-text font-display font-normal">BOSS</b> · {theme.name}
+              </>
+            ) : (
+              <>
+                <b className="font-num">MÀN {stage}/{total}</b> · {theme.name}
+              </>
+            )}
+          </span>
         </span>
-        <span className="rounded-full bg-black/35 px-2 py-0.5 lg:text-sm">
-          Điểm: {score} · Kỷ lục: {Math.max(best.bestScore, score)}
+        <span className="tag bg-night/75 px-2.5 py-0.5 lg:text-sm">
+          <span>
+            <span className="text-dim">Điểm</span> <b className="font-num text-foil-1">{score}</b> <span className="text-dim">· Kỷ lục</span> <b className="font-num">{Math.max(best.bestScore, score)}</b>
+          </span>
         </span>
       </div>
 
       {/* Chuyến đi: mỗi điểm dừng một ô (trận, tinh anh, nghỉ, boss) */}
-      <div className="relative z-10 mt-1 flex items-center justify-center gap-0.5">
+      <div className="relative z-10 mt-1.5 flex items-center justify-center gap-1">
         {battle.run.map((n, i) => {
           const done = i + 1 < stage
           const cur = i + 1 === stage
@@ -148,7 +187,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
             <span
               key={i}
               title={NODE_INFO[n.kind].label}
-              className={`flex h-5 w-5 items-center justify-center rounded-full ${cur ? 'bg-yellow-300 text-black ring-2 ring-white' : done ? 'bg-black/60 text-emerald-300 opacity-70' : n.kind === 'boss' ? 'bg-black/45 text-yellow-300' : n.kind === 'elite' ? 'bg-black/45 text-red-300' : n.kind === 'rest' ? 'bg-black/45 text-emerald-300' : 'bg-black/45 text-amber-100'}`}
+              className={`flex aspect-[63/88] w-4 items-center justify-center rounded-[3px] lg:w-5 ${cur ? 'bg-gradient-to-br from-foil-1 via-foil-2 to-foil-3 text-night shadow-[0_0_0_2px_#fff,0_0_10px_var(--color-foil-2)]' : done ? 'bg-night/70 text-[#8bf7a6] opacity-60' : n.kind === 'boss' ? 'bg-[#3a0f52]/90 text-[#ffd6f5] ring-1 ring-[#b04ad6]' : n.kind === 'elite' ? 'bg-night/80 text-[#ff8a8a] ring-1 ring-[#e0303d]/70' : n.kind === 'rest' ? 'bg-night/80 text-[#8bf7a6] ring-1 ring-[#22b35a]/70' : 'bg-night/80 text-dim ring-1 ring-white/15'}`}
             >
               <Icon name={done ? 'check' : NODE_INFO[n.kind].icon} size={12} />
             </span>
@@ -157,9 +196,11 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       </div>
       {rule && !rest && (
         <div className="relative z-10 mt-1 flex justify-center">
-          <span className="rounded-full bg-fuchsia-900/80 px-2.5 py-0.5 text-[11px] font-bold text-fuchsia-100">
-            <Icon name={RULE_INFO[rule.type].icon} size={12} /> {RULE_INFO[rule.type].label}: {ruleText(rule, (e) => ELEMENT_INFO[e].label)}
-            {rule.type === 'limit' && ` (${Math.max(0, rule.turns! - battle.stageTurns)} lượt)`}
+          <span className="tag bg-gradient-to-r from-[#5b2a8f]/90 to-[#2a3f8f]/90 px-2.5 py-0.5 text-[11px] font-bold">
+            <span>
+              <Icon name={RULE_INFO[rule.type].icon} size={12} className="text-cyan" /> {RULE_INFO[rule.type].label}: {ruleText(rule, (e) => ELEMENT_INFO[e].label)}
+              {rule.type === 'limit' && ` (${Math.max(0, rule.turns! - battle.stageTurns)} lượt)`}
+            </span>
           </span>
         </div>
       )}
@@ -167,21 +208,24 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       <div className="relative z-10 flex flex-1 items-end justify-between gap-2 pb-2 [--half:110px] lg:[--half:150px]">
         {playing && (
           <div key={battle.turnNo} className="turn-banner pointer-events-none absolute inset-x-0 top-[8%] z-30 flex justify-center">
-            <span className={`rounded-full px-4 py-1 text-sm font-black shadow-lg ${battle.turn === 'player' ? 'bg-emerald-400 text-black' : 'bg-red-500 text-white'}`}>
-              {battle.turn === 'player' ? (
-                <>
-                  <Icon name="sword" size={16} /> LƯỢT CỦA BẠN
-                </>
-              ) : (
-                <>
-                  <Icon name="bolt" size={16} /> LƯỢT KẺ ĐỊCH
-                </>
-              )}
+            <span className={`banner-band px-10 py-2 font-display text-lg lg:text-2xl ${battle.turn === 'player' ? 'bg-[linear-gradient(90deg,transparent,rgba(70,211,255,.35)_15%,rgba(70,211,255,.35)_85%,transparent)]' : 'bg-[linear-gradient(90deg,transparent,rgba(255,61,110,.4)_15%,rgba(255,61,110,.4)_85%,transparent)]'}`}>
+              <span className="items-center gap-2 [filter:drop-shadow(0_2px_0_#000)]">
+                {battle.turn === 'player' ? (
+                  <>
+                    <Icon name="sword" size={20} /> LƯỢT CỦA BẠN
+                  </>
+                ) : (
+                  <>
+                    <Icon name="bolt" size={20} /> LƯỢT KẺ ĐỊCH
+                  </>
+                )}
+              </span>
             </span>
           </div>
         )}
         <Fighter
           side="left"
+          el={battle.pet.element}
           name={
             <>
               <ElementDot element={battle.pet.element} size={16} /> {player.name}
@@ -201,10 +245,11 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         </Fighter>
         <Fighter
           side="right"
+          el={enemy.boss ? 'boss' : enemy.element}
           name={
             <>
               <ElementDot element={enemy.element} size={16} /> {enemy.name}
-              {enemy.stunned && <Icon name="star" size={14} className="ml-1 text-yellow-300" />}
+              {enemy.stunned && <Icon name="star" size={14} className="ml-1 text-foil-1" />}
             </>
           }
           active={playing && battle.turn === 'enemy'}
@@ -231,23 +276,23 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
 
       {relicCounts.length > 0 && (
         <div className="relative z-10 mb-1 flex flex-col items-center gap-1">
-          <div className="flex flex-wrap justify-center gap-1">
+          <div className="flex flex-wrap justify-center gap-2">
             {relicCounts.map(({ id, n }) => (
               <button
                 key={id}
                 type="button"
                 onClick={() => setRelicInfo(relicInfo === id ? null : id)}
                 title={`${relicOf(id)?.name}: ${relicOf(id)?.desc}`}
-                className={`rounded-full px-2 py-1 text-xs ${relicInfo === id ? 'bg-amber-500/40 ring-1 ring-amber-300' : 'bg-black/50'}`}
+                className={`relative flex aspect-[63/88] w-7 items-center justify-center rounded-[4px] bg-gradient-to-br from-foil-1 via-foil-2 to-foil-3 text-[#2a1a00] transition active:scale-95 lg:w-8 ${relicInfo === id ? 'shadow-[0_0_0_2px_#fff,0_0_12px_var(--color-foil-2)]' : ''}`}
               >
-                <Icon name={relicOf(id)?.icon ?? 'star'} size={13} className="text-yellow-200" />
-                {n > 1 && <b className="ml-0.5 text-[10px] text-yellow-300">x{n}</b>}
+                <Icon name={relicOf(id)?.icon ?? 'star'} size={15} />
+                {n > 1 && <b className="absolute -bottom-1.5 -right-1.5 rounded-[3px] bg-white px-[3px] font-num text-[10px] leading-tight text-night">x{n}</b>}
               </button>
             ))}
           </div>
           {relicInfo && relicOf(relicInfo) && (
-            <div className="rounded-lg bg-black/70 px-2 py-1 text-center text-[11px] text-amber-100">
-              <b className="text-yellow-300">{relicOf(relicInfo)?.name}</b>: {relicOf(relicInfo)?.desc}
+            <div className="panel mt-1 px-2.5 py-1 text-center text-[11px]">
+              <b className="font-display font-normal text-foil-1">{relicOf(relicInfo)?.name}</b>: {relicOf(relicInfo)?.desc}
             </div>
           )}
         </div>
@@ -257,11 +302,8 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       <button
         onClick={onSkill}
         disabled={!ready}
-        className={`rounded-full border-2 px-5 py-1.5 text-sm font-black transition ${
-          ready
-            ? 'animate-ready border-yellow-200 bg-gradient-to-b from-orange-400 to-red-600 text-white shadow-[0_0_16px_#fb923c]'
-            : 'border-stone-600 bg-stone-700 text-stone-400'
-        }`}
+        data-el={battle.pet.element}
+        className={`btn-skill py-2.5 pl-4 pr-7 text-sm lg:text-base ${ready ? 'ready animate-ready' : ''}`}
       >
         <ElementDot element={battle.pet.element} size={16} /> {currentForm(battle).skill.name}
       </button>
@@ -270,13 +312,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
             onClick={onMega}
             disabled={!megaReady}
             title="Mega: tốn đầy Nộ, mạnh hơn hẳn trong 4 lượt, mỗi trận một lần"
-            className={`flex items-center gap-1 rounded-full border-2 px-4 py-1.5 text-sm font-black transition ${
-              megaReady
-                ? 'animate-ready border-pink-200 bg-gradient-to-b from-fuchsia-400 to-purple-700 text-white shadow-[0_0_16px_#e879f9]'
-                : battle.mega > 0
-                  ? 'border-pink-300 bg-fuchsia-900/80 text-pink-200'
-                  : 'border-stone-600 bg-stone-700 text-stone-400'
-            }`}
+            className={`btn-mega px-4 py-2.5 text-sm lg:text-base ${megaReady ? 'ready animate-ready' : battle.mega > 0 ? 'on' : ''}`}
           >
             <Icon name="star" size={15} /> {battle.mega > 0 ? `MEGA ${battle.mega}` : battle.megaUsed ? 'Đã Mega' : 'MEGA'}
           </button>
@@ -287,7 +323,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       <button
         onClick={onHome}
         aria-label="Về trang chủ"
-        className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-[max(3.25rem,calc(env(safe-area-inset-left)+2.5rem))] z-20 flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-amber-200 ring-1 ring-amber-200/40 active:scale-95"
+        className="btn-icon absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-[max(3.25rem,calc(env(safe-area-inset-left)+2.5rem))] z-20 h-9 w-9"
       >
         <Icon name="home" size={16} />
       </button>
@@ -295,89 +331,74 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       <button
         onClick={onToggleMute}
         aria-label={muted ? 'Bật âm thanh' : 'Tắt âm thanh'}
-        className="absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 flex h-9 w-9 items-center justify-center rounded-full bg-black/40 text-lg"
+        className="btn-icon absolute bottom-[max(0.5rem,env(safe-area-inset-bottom))] right-[max(0.75rem,env(safe-area-inset-right))] z-20 h-9 w-9"
       >
-        <Icon name={muted ? 'mute' : 'volume'} size={20} className="text-amber-100" />
+        <Icon name={muted ? 'mute' : 'volume'} size={20} />
       </button>
 
       {status === 'reward' && (
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 overflow-y-auto bg-black/75 p-3 text-center">
-          <div className="text-2xl font-black text-yellow-300">Chọn phần thưởng</div>
-          <div className="text-xs text-amber-100">{battle.picks > 1 ? `Tinh anh: được chọn ${battle.picks} lần` : 'Hồi 30% máu sau trận'}</div>
-          <div className="flex w-full max-w-sm flex-col gap-1.5">
-            {battle.offer.map((id) => {
-              const r = relicOf(id)
-              const n = battle.relics.filter((x) => x === id).length
-              return (
-                <button key={id} onClick={() => onReward(id)} className="flex items-center gap-3 rounded-xl border-2 border-amber-500 bg-stone-900 px-3 py-2 text-left active:scale-[0.98]">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-amber-500/20 text-yellow-300">
-                    <Icon name={r?.icon ?? 'heart'} size={22} />
-                  </span>
-                  <span>
-                    <span className="block text-sm font-black text-yellow-200">
-                      {r?.name ?? 'Nghỉ ngơi'}
-                      {n > 0 && <span className="ml-1 text-xs text-sky-300">(đang có x{n})</span>}
-                    </span>
-                    <span className="block text-xs text-amber-100">{r?.desc ?? `Hồi ${Math.round(BALANCE.rewardHeal * 100)}% máu tối đa`}</span>
-                  </span>
-                </button>
-              )
-            })}
-          </div>
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 overflow-y-auto bg-night/80 p-3 text-center backdrop-blur-[2px]">
+          <div className="foil-text font-display text-2xl lg:text-3xl">Chọn phần thưởng</div>
+          <div className="text-xs text-dim">{battle.picks > 1 ? `Tinh anh: được chọn ${battle.picks} lần` : 'Hồi 30% máu sau trận'}</div>
+          <RewardCards offer={battle.offer} relics={battle.relics} onReward={onReward} />
         </div>
       )}
 
       {status === 'rest' && (
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 bg-black/75 p-3 text-center">
-          <div className="text-2xl font-black text-emerald-300"><Icon name="camp" size={24} /> Điểm nghỉ</div>
-          <div className="text-xs text-amber-100">Dừng chân nghỉ ngơi trước khi đi tiếp</div>
-          <div className="flex w-full max-w-sm flex-col gap-1.5">
-            <button onClick={() => onRest('heal')} className="rounded-xl border-2 border-emerald-500 bg-stone-900 px-3 py-2 text-left active:scale-[0.98]">
-              <span className="block text-sm font-black text-emerald-200"><Icon name="regen" size={14} /> Hồi máu</span>
-              <span className="block text-xs text-amber-100">Hồi {Math.round(BALANCE.restHeal * 100)}% máu tối đa</span>
-            </button>
-            <button onClick={() => onRest('xp')} className="rounded-xl border-2 border-sky-500 bg-stone-900 px-3 py-2 text-left active:scale-[0.98]">
-              <span className="block text-sm font-black text-sky-200"><Icon name="star" size={14} /> Tu luyện</span>
-              <span className="block text-xs text-amber-100">Nhận {BALANCE.restXp} XP, đẩy nhanh tiến hóa</span>
-            </button>
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-night/80 p-3 text-center backdrop-blur-[2px]">
+          <div className="flex items-center gap-2 font-display text-2xl text-[#8bf7a6]"><Icon name="camp" size={24} /> Điểm nghỉ</div>
+          <div className="text-xs text-dim">Dừng chân nghỉ ngơi trước khi đi tiếp</div>
+          <div className="flex flex-wrap justify-center gap-3">
+            <FlipCard open el="moc" onClick={() => onRest('heal')} label="Hồi máu" className="aspect-[63/88] w-[112px] transition-transform hover:-translate-y-1 lg:w-[132px]">
+              <Icon name="regen" size={30} className="mt-1 text-[var(--f1)]" />
+              <span className="font-display text-sm">Hồi máu</span>
+              <span className="text-[11px] leading-snug text-dim">Hồi {Math.round(BALANCE.restHeal * 100)}% máu tối đa</span>
+            </FlipCard>
+            <FlipCard open el="thuy" onClick={() => onRest('xp')} label="Tu luyện" className="aspect-[63/88] w-[112px] transition-transform hover:-translate-y-1 lg:w-[132px]">
+              <Icon name="star" size={30} className="mt-1 text-[var(--f1)]" />
+              <span className="font-display text-sm">Tu luyện</span>
+              <span className="text-[11px] leading-snug text-dim">Nhận {BALANCE.restXp} XP, đẩy nhanh tiến hóa</span>
+            </FlipCard>
           </div>
         </div>
       )}
 
       {status !== 'playing' && status !== 'reward' && status !== 'rest' && (
-        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-black/60 text-center">
+        <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-night/70 p-3 text-center">
           {status === 'stageClear' ? (
             <>
-              <div className="text-3xl font-black text-yellow-300">Hạ gục {enemy.name}!</div>
-              <div className="text-amber-100">Chuẩn bị chọn phần thưởng…</div>
+              <div className="banner-band bg-[linear-gradient(90deg,transparent,rgba(224,168,58,.35)_15%,rgba(224,168,58,.35)_85%,transparent)] px-10 py-3"><span className="foil-text font-display text-2xl lg:text-4xl">Hạ gục {enemy.name}!</span></div>
+              <div className="text-dim">Chuẩn bị chọn phần thưởng…</div>
             </>
           ) : (
             <>
-              <div className={`text-3xl font-black ${status === 'won' ? 'text-yellow-300' : 'text-red-400'}`}>{status === 'won' ? (
+              <div className="panel flex flex-col items-center gap-3 px-8 py-6">
+              <div className={`flex items-center gap-2 font-display text-3xl ${status === 'won' ? 'foil-text' : 'text-[#ff5a6e]'}`}>{status === 'won' ? (
                   <>
                     <Icon name="trophy" size={30} /> Chiến thắng!
                   </>
                 ) : (
                   'Thất bại!'
                 )}</div>
-              <div className="text-sm text-amber-100">{status === 'won' ? `${player.name} đã hạ gục Boss!` : `Dừng chân ở màn ${stage}/${total}`}</div>
-              <div className="text-lg font-bold text-white">Điểm: {score}</div>
-              <div className="text-xs text-amber-200">
+              <div className="text-sm text-dim">{status === 'won' ? `${player.name} đã hạ gục Boss!` : `Dừng chân ở màn ${stage}/${total}`}</div>
+              <div className="font-num text-4xl font-bold text-white">{score}<span className="ml-1 text-sm text-dim">điểm</span></div>
+              <div className="text-xs text-dim">
                 {newBest ? (
                   <>
-                    <Icon name="star" size={13} className="text-yellow-300" /> Kỷ lục mới!
+                    <Icon name="star" size={13} className="text-foil-1" /> <b className="text-foil-1">Kỷ lục mới!</b>
                   </>
                 ) : (
                   `Kỷ lục: ${best.bestScore}`
                 )} · Thắng: {best.wins} lần
               </div>
-              <div className="flex gap-2">
-                <button onClick={onRestart} className="rounded-lg bg-amber-500 px-5 py-2 font-bold text-black">
+              <div className="flex gap-3">
+                <button onClick={onRestart} className="btn-foil px-6 py-3">
                   Chơi lại
                 </button>
-                <button onClick={onChangePet} className="rounded-lg bg-stone-200 px-5 py-2 font-bold text-black">
+                <button onClick={onChangePet} className="btn-ghost px-5 py-2.5">
                   Đổi pet
                 </button>
+              </div>
               </div>
             </>
           )}
