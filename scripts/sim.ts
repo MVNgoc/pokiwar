@@ -7,8 +7,9 @@
  * không được mô phỏng (bot đi ngay), nên số liệu là cận trên cho người chơi chậm.
  */
 import { chooseEnemyMove } from '../src/game/ai'
-import { applyHazard, applyResolution, clearObstacles, collapse, createBoard, hasObstacles, hasPossibleMove, listMoves, resolveMatches, ruleHazard, swapTiles } from '../src/game/board'
-import { activateMega, applyGems, canMega, stageRule, canEnemyCast, canUseSkill, chargeWindup, chooseRest, createBattle, enemyCastSkill, enemyUpkeep, passTurn, pickReward, toReward, useSkill } from '../src/game/combat'
+import { applyHazard, applyResolution, clearObstacles, collapse, createBoard, hasObstacles, hasPossibleMove, listMoves, placeSpecials, resolveMatches, ruleHazard, swapTiles } from '../src/game/board'
+import { activateMega, applyGems, boardOpts, buyItem, canMega, stageRule, canEnemyCast, canUseSkill, chargeWindup, chooseEvent, chooseNode, chooseRest, createBattle, enemyCastSkill, enemyUpkeep, leaveNode, nextOptions, openTreasure, passTurn, pickReward, startBombs, toReward, useSkill } from '../src/game/combat'
+import { eventOf } from '../src/game/events'
 import { BALANCE } from '../src/game/constants'
 import { PETS } from '../src/game/pets'
 import type { Board, BattleState, Position, Side } from '../src/game/types'
@@ -20,7 +21,7 @@ function play(board: Board, battle: BattleState, side: Side, a: Position, b: Pos
   let combo = 0
   let preferred = [a, b]
   for (;;) {
-    const res = resolveMatches(cur, preferred)
+    const res = resolveMatches(cur, preferred, boardOpts(battle))
     if (!res.cleared.length) break
     preferred = []
     combo++
@@ -49,7 +50,7 @@ function pickPlayerMove(board: Board, battle: BattleState, skill: Skill): [Posit
 }
 
 /** Bot chọn thưởng: ưu tiên vật phẩm theo danh sách (giống người chơi biết chọn), thiếu máu thì nghỉ ngơi. */
-const PREFER = ['ember', 'vitality', 'focus', 'might', 'vampire', 'tide', 'chain', 'bulwark', 'sage', 'ward', 'spark', 'recover', 'clock']
+const PREFER = ['ember', 'fury', 'storm', 'vitality', 'focus', 'might', 'vampire', 'tide', 'chain', 'bulwark', 'sage', 'ward', 'spark', 'recover', 'clock']
 function chooseOffer(battle: BattleState, smart: boolean): string {
   if (!smart) return battle.offer[Math.floor(Math.random() * battle.offer.length)]
   if (battle.player.hp < battle.player.maxHp * 0.4 && battle.offer.includes('heal')) return 'heal'
@@ -66,6 +67,38 @@ function runGame(petIndex: number, skill: Skill) {
     if (stageSeen !== battle.stage && battle.status === 'playing') {
       stageSeen = battle.stage
       board = applyHazard(hasObstacles(board) ? clearObstacles(board) : board, ruleHazard(stageRule(battle)))
+      board = placeSpecials(board, 'bomb', startBombs(battle))
+    }
+    if (battle.status === 'map') {
+      // bot chọn lối ngẫu nhiên (bot ngẫu nhiên) hoặc ưu tiên trận thường / sự kiện (bot khá)
+      const opts = nextOptions(battle)
+      const layer = battle.map[battle.stage]
+      const rank = (i: number) => ({ treasure: 0, shop: battle.coins >= 60 ? 1 : 5, rest: battle.player.hp < battle.player.maxHp * 0.5 ? 0 : 4, normal: 2, event: 3, elite: battle.player.hp > battle.player.maxHp * 0.7 ? 2 : 6, boss: 0 })[layer[i].kind]
+      battle = chooseNode(battle, smart ? [...opts].sort((a, b) => rank(a) - rank(b))[0] : opts[Math.floor(Math.random() * opts.length)])
+      continue
+    }
+    if (battle.status === 'treasure') {
+      battle = openTreasure(battle).state
+      continue
+    }
+    if (battle.status === 'shop') {
+      // mua theo thứ tự: vật phẩm ưu tiên, rồi hồi máu nếu thiếu máu
+      for (;;) {
+        const i = battle.shop.findIndex((it) => !it.sold && it.price <= battle.coins && (it.id === 'heal' ? battle.player.hp < battle.player.maxHp * 0.6 : it.id !== 'xp'))
+        if (i < 0 || !smart) break
+        battle = buyItem(battle, i).state
+      }
+      battle = leaveNode(battle)
+      continue
+    }
+    if (battle.status === 'event') {
+      if (battle.event?.result) battle = leaveNode(battle)
+      else {
+        const n = eventOf(battle.event!.id)!.choices.length
+        const ok = [...Array(n).keys()].filter((i) => (eventOf(battle.event!.id)!.choices[i].cost ?? 0) <= battle.coins)
+        battle = chooseEvent(battle, ok[Math.floor(Math.random() * ok.length)]).state
+      }
+      continue
     }
     if (battle.status === 'stageClear') {
       battle = toReward(battle)
@@ -99,7 +132,7 @@ function runGame(petIndex: number, skill: Skill) {
     }
     if (battle.status === 'playing') battle = passTurn(battle).state
   }
-  return { won: battle.status === 'won', stage: battle.stage, turns, total: battle.run.length }
+  return { won: battle.status === 'won', stage: battle.stage, turns, total: battle.map.length }
 }
 
 if (process.env.BAL) Object.assign(BALANCE, JSON.parse(process.env.BAL))
@@ -108,7 +141,7 @@ const N = Number(process.argv[2] ?? 200)
 /** Chỉ mô phỏng pet một hệ: ONLY=thuy npx tsx scripts/sim.ts 30 */
 const ONLY = process.env.ONLY
 
-console.log(`Mô phỏng ${N} ván/pet, chuyến đi ngẫu nhiên 8-10 điểm dừng, theo lượt\n`)
+console.log(`Mô phỏng ${N} ván/pet, bản đồ rẽ nhánh 9-11 tầng, theo lượt\n`)
 for (const skill of SKILLS) {
   console.log(`== Bot ${{ smart: 'thông minh (chấm điểm theo hiệu ứng, như người chơi giỏi)', greedy: 'khá (chọn nước ăn nhiều ngọc nhất)', random: 'ngẫu nhiên (nước hợp lệ bất kỳ)' }[skill]} ==`)
   let totalWin = 0

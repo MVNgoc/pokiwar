@@ -4,6 +4,7 @@ import BattleScreen from './components/BattleScreen'
 import PetSelect from './components/PetSelect'
 import Backdrop from './components/Backdrop'
 import HelpPanel from './components/HelpPanel'
+import { MapView } from './components/RunScreens'
 import { themeOf } from './three/themes'
 import type { Pet } from './game/types'
 import { playMusic, stopMusic, syncMusicMute } from './game/music'
@@ -33,12 +34,17 @@ function GameView({ pet, onChangePet }: { pet: Pet; onChangePet: () => void }) {
     <div className="relative h-dvh overflow-hidden bg-night text-white">
       <Backdrop theme={themeOf(g.battle.stage)} />
       <div className="relative z-10 mx-auto flex h-full w-full max-w-xl flex-col bg-night lg:max-w-[1800px] lg:flex-row lg:gap-4 lg:bg-transparent lg:p-4">
-      <BattleScreen battle={g.battle} floats={g.floats} busy={g.busy} hitFlash={g.hitFlash} shaking={g.shaking} attacker={g.attacker} cast={g.cast} megaFx={g.megaFx} best={g.best} newBest={g.newBest} onSkill={g.useSkill} onMega={g.doMega} onReward={g.chooseReward} onRest={g.chooseRest} onRestart={g.restart} onChangePet={onChangePet} onHelp={() => setHelp(true)} onHome={() => (g.battle.status === 'won' || g.battle.status === 'lost' ? onChangePet() : setLeave(true))} muted={muted} onToggleMute={toggleMute} />
+      <BattleScreen battle={g.battle} floats={g.floats} busy={g.busy} hitFlash={g.hitFlash} shaking={g.shaking} attacker={g.attacker} cast={g.cast} megaFx={g.megaFx} best={g.best} newBest={g.newBest} onSkill={g.useSkill} onMega={g.doMega} onReward={g.chooseReward} onRest={g.chooseRest} onNode={g.pickNode} onBuy={g.buy} onTreasure={g.openChest} onEvent={g.chooseEvent} onLeave={g.leave} onRestart={g.restart} onChangePet={onChangePet} onHelp={() => setHelp(true)} onHome={() => (g.battle.status === 'won' || g.battle.status === 'lost' ? onChangePet() : setLeave(true))} muted={muted} onToggleMute={toggleMute} />
       <div className="flex flex-col items-center justify-center gap-1.5 border-t-2 border-violet/40 bg-gradient-to-b from-night-2 to-night p-2 lg:self-center lg:rounded-2xl lg:border-0 lg:p-5 lg:shadow-2xl lg:ring-2 lg:ring-violet/40">
-        <Board board={g.board} clearing={g.clearing} locked={g.busy || g.battle.status !== 'playing' || g.battle.turn !== 'player'} notice={g.notice} hint={g.enemyPick} blink={g.hintMove} dim={g.battle.status === 'playing' && g.battle.turn === 'enemy'} onSwap={g.trySwap} />
+        <Board board={g.board} clearing={g.clearing} locked={g.intro || g.busy || g.battle.status !== 'playing' || g.battle.turn !== 'player'} notice={g.notice} hint={g.enemyPick} blink={g.hintMove} dim={g.battle.status === 'playing' && g.battle.turn === 'enemy'} onSwap={g.trySwap} />
       </div>
       </div>
       {help && <HelpPanel inBattle onClose={() => setHelp(false)} />}
+      {g.intro && g.battle.status === 'playing' && (
+        <div className="fixed inset-0 z-50 pt-[env(safe-area-inset-top)]">
+          <MapView battle={g.battle} onStart={g.startRun} />
+        </div>
+      )}
       {leave && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-night/80 p-3" onClick={() => setLeave(false)}>
           <div className="panel w-full max-w-xs p-5 text-center" onClick={(e) => e.stopPropagation()}>

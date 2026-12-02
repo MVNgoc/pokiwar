@@ -96,8 +96,8 @@ export interface EnemyState extends Combatant {
   evoIds: string[]
 }
 
-/** Loại điểm dừng trên chuyến đi */
-export type NodeKind = 'normal' | 'elite' | 'rest' | 'boss'
+/** Loại điểm dừng trên chuyến đi: trận thường, tinh anh, nghỉ, boss, cửa hàng, sự kiện, rương báu */
+export type NodeKind = 'normal' | 'elite' | 'rest' | 'boss' | 'shop' | 'event' | 'treasure'
 
 /** Luật riêng của một màn: giới hạn lượt (quá hạn kẻ địch cuồng nộ), ngọc một hệ mạnh lên, đồng hồ lượt ngắn */
 export type RuleType = 'limit' | 'surge' | 'swift' | 'rubble' | 'frost'
@@ -112,14 +112,29 @@ export interface StageRule {
 /** Một điểm dừng trong chuyến đi (tạo sẵn lúc bắt đầu ván) */
 export interface StageDef {
   kind: NodeKind
-  /** id kẻ địch (kind khác 'rest') */
+  /** id kẻ địch (trận thường, tinh anh, boss) */
   enemy?: string
   /** độ khó 1..5, tăng dần theo tiến độ chuyến đi */
   level: number
   rule?: StageRule
 }
 
-export type Status = 'playing' | 'stageClear' | 'reward' | 'rest' | 'won' | 'lost'
+/** Một ô trên bản đồ: điểm dừng kèm các lối đi sang tầng kế tiếp (chỉ số ô ở tầng sau) */
+export interface MapNode extends StageDef {
+  next: number[]
+}
+
+/** Bản đồ chuyến đi: các tầng từ trên xuống, tầng cuối là Boss */
+export type RunMap = MapNode[][]
+
+/** Một món trong cửa hàng: id vật phẩm, hoặc 'heal' (hồi máu) / 'xp' (kinh nghiệm) */
+export interface ShopItem {
+  id: string
+  price: number
+  sold?: boolean
+}
+
+export type Status = 'playing' | 'stageClear' | 'reward' | 'rest' | 'map' | 'shop' | 'event' | 'treasure' | 'won' | 'lost'
 
 export interface BattleState {
   pet: Pet
@@ -127,9 +142,18 @@ export interface BattleState {
   form: number
   /** kinh nghiệm tích lũy trong ván */
   xp: number
-  /** chuyến đi: danh sách điểm dừng; `stage` là số thứ tự (từ 1) của điểm đang đứng */
+  /** bản đồ chuyến đi; `path` là chỉ số ô đã chọn ở mỗi tầng */
+  map: RunMap
+  path: number[]
+  /** các điểm dừng đã đi qua (phần tử cuối là điểm đang đứng); `stage` = run.length = tầng hiện tại (từ 1) */
   run: StageDef[]
   stage: number
+  /** xu: nhận sau mỗi trận thắng, tiêu ở cửa hàng và sự kiện */
+  coins: number
+  /** hàng của cửa hàng đang ghé */
+  shop: ShopItem[]
+  /** sự kiện đang gặp và kết quả sau khi chọn */
+  event?: { id: string; result?: string }
   status: Status
   score: number
   /** vật phẩm đã nhận (id, có thể lặp lại để cộng dồn) */
@@ -158,7 +182,7 @@ export interface BattleState {
 export interface FloatEvent {
   side: 'player' | 'enemy'
   text: string
-  kind: 'damage' | 'heal' | 'shield' | 'rage' | 'skill' | 'combo' | 'xp'
+  kind: 'damage' | 'heal' | 'shield' | 'rage' | 'skill' | 'combo' | 'xp' | 'coin'
 }
 
 /** Một dạng tiến hóa: tên, tên file hình, chỉ số và chiêu riêng */

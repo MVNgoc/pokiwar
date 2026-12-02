@@ -88,11 +88,10 @@ function Stage({ battle, hitFlash, attacker, cast, megaFx }: Props) {
     hadMega.current = megaId != null
   }, [megaId])
 
-  // tải sẵn model kẻ địch của màn kế tiếp
+  // tải sẵn model kẻ địch ở hai tầng kế tiếp trên bản đồ (người chơi có thể rẽ lối nào cũng được)
   useEffect(() => {
-    const next = battle.run.slice(stage).find((n) => n.enemy)?.enemy
-    if (next) void loadCharacter(next)
-  }, [stage, battle.run])
+    for (const n of battle.map.slice(stage, stage + 2).flat()) if (n.enemy) void loadCharacter(n.enemy)
+  }, [stage, battle.map])
   // tải sẵn hình Mega của pet (nếu có) để đổi hình không bị khựng
   useEffect(() => {
     const m = megaSpriteId(battle.pet.forms[battle.pet.forms.length - 1].id)

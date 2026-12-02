@@ -1,20 +1,28 @@
 import assert from 'node:assert/strict'
 import { chooseEnemyMove } from './ai'
 import { BALANCE, BOSSES, COUNTER, ELEMENTS, ENEMIES } from './constants'
-import { activateMega, canMega, applyGems, canEnemyCast, chargeWindup, chooseRest, currentForm, enemyUpkeep, gainXp, canUseSkill, createBattle, createEnemy, enemyCastSkill, matchup, nextStage, passTurn, pickReward, tickTurn, toReward, turnTime, useSkill } from './combat'
-import { createBoard } from './board'
+import { activateMega, boardOpts, buyItem, canMega, applyGems, canEnemyCast, chargeWindup, chooseEvent, chooseNode, chooseRest, coinReward, currentForm, enemyUpkeep, gainXp, canUseSkill, createBattle, createEnemy, enemyCastSkill, leaveNode, matchup, nextOptions, nextStage, openTreasure, passTurn, pickReward, startBombs, tickTurn, toReward, turnTime, useSkill } from './combat'
+import { createBoard, placeSpecials, resolveMatches } from './board'
+import { EVENTS } from './events'
 import { PETS } from './pets'
-import { RELICS, countRelic } from './relics'
-import { buildRun } from './run'
-import type { BattleState } from './types'
+import { RELICS, countRelic, relicOf } from './relics'
+import { buildMap, isFight } from './run'
+import type { BattleState, Board, StageDef } from './types'
 
 const zero = { kim: 0, moc: 0, thuy: 0, hoa: 0, tho: 0 }
 const gems = (o: Partial<typeof zero>) => ({ ...zero, ...o })
 const hoaHo = PETS.find((p) => p.id === 'charmander')! // Hỏa khắc Kim
 const withEnemy = (s: BattleState, e: Partial<BattleState['enemy']>): BattleState => ({ ...s, enemy: { ...s.enemy, ...e } })
 const withPlayer = (s: BattleState, p: Partial<BattleState['player']>): BattleState => ({ ...s, player: { ...s.player, ...p } })
-// chuyến đi cố định cho test: trận 1 là Magikarp... (đổi kẻ địch bằng withEnemy khi cần)
-const RUN = buildRun(() => 0.5)
+// chuyến đi cố định cho test (đi thẳng, không rẽ nhánh); đổi kẻ địch bằng withEnemy khi cần
+const stageKind = (b: BattleState) => b.run[b.stage - 1].kind
+const tierFoe = (t: number) => ENEMIES.find((e) => e.tier === t)!.id
+const RUN: StageDef[] = (['normal', 'normal', 'elite', 'normal', 'rest', 'normal', 'rest', 'boss'] as const).map((kind, i, all) => {
+  const level = 1 + (4 * i) / (all.length - 1)
+  if (kind === 'rest') return { kind, level }
+  if (kind === 'boss') return { kind, level, enemy: BOSSES[0].id }
+  return { kind, level, enemy: tierFoe(i < 2 ? 1 : i < 5 ? 2 : 3) }
+})
 const TOTAL = RUN.length
 const base = createBattle(hoaHo, RUN)
 
@@ -151,24 +159,39 @@ for (const pet of PETS) {
 
 // =====================  Chuyến đi, kẻ địch, thưởng  =====================
 
-// --- chuyến đi: độ dài thay đổi, Boss ở cuối, điểm nghỉ trước Boss, kẻ địch hợp lệ ---
-const lens = new Set<number>()
+// --- bản đồ: nhiều tầng, rẽ nhánh không cắt nhau, Boss ở cuối, kẻ địch hợp lệ ---
+const depths = new Set<number>()
 for (let i = 0; i < 300; i++) {
-  const r = buildRun()
-  lens.add(r.length)
-  assert.ok(r.length >= 8 && r.length <= 10)
-  assert.equal(r[0].kind, 'normal')
-  assert.equal(r[r.length - 1].kind, 'boss')
-  assert.equal(r[r.length - 2].kind, 'rest')
-  assert.ok(r.some((n) => n.kind === 'elite'))
-  assert.ok(r.every((n) => (n.kind === 'rest') === !n.enemy))
-  assert.ok(r.every((n, k) => k === 0 || n.level >= r[k - 1].level))
-  assert.ok(!r.slice(0, -1).some((n) => n.kind === 'boss'))
-  for (const n of r) if (n.enemy) assert.ok([...ENEMIES, ...BOSSES].some((e) => e.id === n.enemy))
-  assert.ok(r.slice(0, 2).every((n) => !n.rule || n.level >= 1.5))
+  const m = buildMap()
+  const D = m.length
+  depths.add(D)
+  assert.ok(D >= 9 && D <= 11)
+  assert.deepEqual(m[0].map((n) => n.kind), ['normal'])
+  assert.deepEqual(m[D - 1].map((n) => n.kind), ['boss'])
+  assert.deepEqual(m[D - 2].map((n) => n.kind), ['rest', 'shop'])
+  for (let L = 1; L < D - 2; L++) {
+    assert.ok(m[L].length >= 2 && m[L].length <= 4)
+    assert.ok(m[L].some((n) => n.kind === 'normal' || n.kind === 'elite'), 'mỗi tầng giữa có ít nhất một trận')
+    if (L < 3) assert.ok(!m[L].some((n) => n.kind === 'elite' || n.kind === 'rest'))
+  }
+  const mid = m.slice(1, D - 2).flat()
+  assert.ok(mid.some((n) => n.kind === 'treasure') && mid.some((n) => n.kind === 'shop'))
+  for (let L = 0; L < D - 1; L++) {
+    const edges = m[L].flatMap((n, i) => n.next.map((j) => [i, j]))
+    assert.ok(m[L].every((n) => n.next.length > 0 && n.next.every((j) => j >= 0 && j < m[L + 1].length)))
+    for (let j = 0; j < m[L + 1].length; j++) assert.ok(edges.some(([, b]) => b === j), 'ô nào cũng có đường tới')
+    for (const [a, b] of edges) for (const [c, d] of edges) if (a < c) assert.ok(b <= d, 'đường không cắt nhau')
+  }
+  assert.ok(m[D - 1][0].next.length === 0)
+  for (const n of m.flat()) {
+    assert.equal(isFight(n.kind), !!n.enemy)
+    if (n.enemy) assert.ok([...ENEMIES, ...BOSSES].some((e) => e.id === n.enemy))
+    if (n.rule) assert.ok(n.level >= 1.5 && (n.kind === 'normal' || n.kind === 'elite'))
+  }
+  for (let L = 1; L < D; L++) assert.ok(m[L][0].level > m[L - 1][0].level)
 }
-assert.ok(lens.size >= 2)
-assert.equal(new Set(Array.from({ length: 40 }, () => buildRun().map((n) => n.enemy).join())).size > 5, true)
+assert.ok(depths.size >= 2)
+assert.equal(new Set(Array.from({ length: 40 }, () => buildMap().flat().map((n) => n.kind + n.enemy).join())).size > 5, true)
 
 // --- kẻ địch: tinh anh mạnh hơn, Boss mạnh nhất, đặc tính riêng ---
 const normalDef = { kind: 'normal' as const, level: 3, enemy: 'torterra' }
@@ -411,7 +434,114 @@ assert.equal(torterra.id, 'torterra')
 assert.equal(torterra.skill.hazard?.count, 3)
 // chuyến đi có thể sinh luật Đống Đổ Nát / Băng Giá
 const ruleTypes = new Set<string>()
-for (let i = 0; i < 400; i++) for (const n of buildRun()) if (n.rule) ruleTypes.add(n.rule.type)
+for (let i = 0; i < 400; i++) for (const n of buildMap().flat()) if (n.rule) ruleTypes.add(n.rule.type)
 assert.ok(ruleTypes.has('rubble') && ruleTypes.has('frost'))
+
+// --- bản đồ rẽ nhánh: nhiều lối thì dừng chờ chọn, chọn sai lối bị bỏ qua ---
+const R = (k: StageDef['kind'], lv: number, next: number[], enemy?: string) => ({ kind: k, level: lv, enemy, next })
+const MAP = [
+  [R('normal', 1, [0, 1, 2], tierFoe(1))],
+  [R('shop', 2, [0]), R('event', 2, [0]), R('treasure', 2, [0])],
+  [R('elite', 3, [0], tierFoe(2))],
+  [R('boss', 5, [], BOSSES[0].id)],
+]
+const mb = createBattle(hoaHo, MAP)
+assert.deepEqual(nextOptions(mb), [0, 1, 2])
+const kill = (b: BattleState) => applyGems({ ...withEnemy(b, { hp: 1, element: 'tho' }), turn: 'player' }, 'player', gems({ kim: 3 }), 1).state
+const cleared1 = kill(mb)
+assert.equal(cleared1.status, 'stageClear')
+assert.equal(cleared1.coins, coinReward(mb))
+assert.ok(cleared1.coins > 0)
+const atMap = pickReward(toReward(cleared1, () => 0.3), 'heal')
+assert.equal(atMap.status, 'map')
+assert.equal(atMap.stage, 1)
+assert.equal(chooseNode(atMap, 5), atMap) // lối không tồn tại
+assert.equal(chooseNode(mb, 0), mb) // không ở bản đồ
+// cửa hàng: mua khi đủ xu, không mua lại món đã bán, rời đi sang tầng sau
+const shop = chooseNode({ ...atMap, coins: 500 }, 0, () => 0.2)
+assert.equal(shop.status, 'shop')
+assert.equal(shop.stage, 2)
+assert.deepEqual(shop.path, [0, 0])
+assert.equal(shop.shop.length, 5)
+assert.ok(shop.shop.some((it) => relicOf(it.id)?.mechanic))
+const r0 = shop.shop.findIndex((it) => relicOf(it.id))
+const bought = buyItem(shop, r0).state
+assert.equal(bought.coins, 500 - shop.shop[r0].price)
+assert.ok(bought.relics.includes(shop.shop[r0].id) && bought.shop[r0].sold)
+assert.equal(buyItem(bought, r0).state, bought)
+assert.equal(buyItem({ ...shop, coins: 1 }, r0).state.coins, 1) // thiếu xu
+const xpI = shop.shop.findIndex((it) => it.id === 'xp')
+assert.equal(buyItem(shop, xpI).state.xp, shop.xp + BALANCE.shopXp)
+const healI = shop.shop.findIndex((it) => it.id === 'heal')
+assert.ok(buyItem(withPlayer(shop, { hp: 10 }), healI).state.player.hp > 10)
+const afterShop = leaveNode(bought)
+assert.equal(afterShop.status, 'playing')
+assert.ok(afterShop.enemy.elite)
+assert.equal(afterShop.stage, 3)
+assert.equal(afterShop.player.hp, bought.player.hp) // rời cửa hàng không hồi máu
+// rương báu: nhận xu và chọn 1 vật phẩm (không có lựa chọn hồi máu), chọn xong đi tiếp
+const chest = chooseNode(atMap, 2)
+assert.equal(chest.status, 'treasure')
+const opened = openTreasure(chest, () => 0.5)
+assert.equal(opened.state.status, 'reward')
+assert.ok(opened.state.coins > chest.coins)
+assert.ok(!opened.state.offer.includes('heal') && opened.state.offer.some((id) => relicOf(id)?.mechanic))
+assert.equal(pickReward(opened.state, opened.state.offer[0]).stage, 3)
+// sự kiện: mỗi lựa chọn đều có kết quả; thiếu xu thì không chọn được; thách đấu mở trận tinh anh
+const evAt = chooseNode({ ...atMap, coins: 0 }, 1)
+assert.equal(evAt.status, 'event')
+for (const ev of EVENTS)
+  ev.choices.forEach((c, i) => {
+    const st = { ...evAt, coins: 100, event: { id: ev.id } }
+    const r = chooseEvent(st, i, () => 0.1).state
+    if (c.outcomes.some((o) => o.outcome.fight)) {
+      assert.equal(r.status, 'playing')
+      assert.ok(r.enemy.elite)
+      assert.equal(stageKind(r), 'elite')
+    } else {
+      assert.ok(r.event?.result)
+      assert.ok(r.coins >= 100 - (c.cost ?? 0))
+      assert.ok(r.player.hp >= 1)
+      assert.equal(leaveNode(r).stage, 3)
+      assert.equal(chooseEvent(r, i).state, r) // đã chọn rồi
+    }
+    if (c.cost) assert.equal(chooseEvent({ ...st, coins: c.cost - 1 }, i).state.event?.result, undefined)
+  })
+assert.equal(leaveNode(evAt), evAt) // chưa chọn thì chưa đi được
+// chạy hết bản đồ rẽ nhánh tới Boss
+let walk = createBattle(hoaHo)
+for (let guard = 0; guard < 200 && walk.status !== 'won'; guard++) {
+  if (walk.status === 'map') walk = chooseNode(walk, nextOptions(walk)[0])
+  else if (walk.status === 'rest') walk = chooseRest(walk, 'heal').state
+  else if (walk.status === 'reward') walk = pickReward(walk, walk.offer[0])
+  else if (walk.status === 'stageClear') walk = toReward(walk)
+  else if (walk.status === 'treasure') walk = openTreasure(walk).state
+  else if (walk.status === 'shop') walk = leaveNode(walk)
+  else if (walk.status === 'event') walk = walk.event?.result ? leaveNode(walk) : chooseEvent(walk, walk.event!.id === 'duel' ? 0 : 1).state
+  else walk = kill(walk)
+}
+assert.equal(walk.status, 'won')
+assert.equal(walk.stage, walk.map.length)
+assert.equal(walk.path.length, walk.map.length)
+
+// --- vật phẩm cơ chế ---
+const furyOf = (b: BattleState, combo: number) => applyGems(b, 'player', gems({ kim: 3 }), combo).state.player.rage
+assert.equal(furyOf(withRelic('fury'), 3) - furyOf(base, 3), 5)
+assert.equal(furyOf(withRelic('fury'), 2), furyOf(base, 2))
+const thornCast = (b: BattleState) => enemyCastSkill({ ...b, turn: 'enemy' as const, enemy: { ...b.enemy, rage: 100, windupNeed: 0, skill: { name: 'x', damage: 20 } } }).state.enemy.hp
+assert.ok(thornCast(withRelic('thorns')) < thornCast(base))
+assert.ok(coinReward(withRelic('greed')) > coinReward(base))
+assert.equal(boardOpts(base).fourSpecial, 'bomb')
+assert.equal(boardOpts(withRelic('storm')).fourSpecial, 'lightning')
+assert.equal(startBombs(withRelic('powder', 2)), 2)
+const four: Board = createBoard().map((row) => row.map((t) => t && { ...t, special: undefined }))
+const types = ['kim', 'moc', 'thuy', 'hoa', 'tho'] as const
+for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) four[r][c] = { id: r * 8 + c, type: types[(r * 2 + c) % 5] }
+for (let c = 0; c < 4; c++) four[0][c] = { id: 900 + c, type: 'kim' }
+four[1][0] = { ...four[1][0]!, type: 'tho' }
+assert.equal(resolveMatches(four).spawns[0]?.special, 'bomb')
+assert.equal(resolveMatches(four, [], { fourSpecial: 'lightning' }).spawns[0]?.special, 'lightning')
+assert.equal(placeSpecials(createBoard(), 'bomb', 2).flat().filter((t) => t?.special === 'bomb').length, 2)
+assert.ok(RELICS.filter((r) => r.mechanic).length >= 3)
 
 console.log('combat tests OK')

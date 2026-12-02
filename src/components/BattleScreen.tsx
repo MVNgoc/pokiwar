@@ -3,6 +3,7 @@ import { canMega, canUseSkill, currentForm, nextEvolveXp, stageRule, turnTime } 
 import { BALANCE, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
 import { NODE_INFO, RULE_INFO, ruleText } from '../game/run'
+import { Coins, EventPanel, MapView, ShopPanel, TreasurePanel } from './RunScreens'
 import type { PetRecord } from '../game/storage'
 import type { BattleState, Side } from '../game/types'
 import type { Cast, FloatText } from '../hooks/useGame'
@@ -30,6 +31,11 @@ interface Props {
   onMega: () => void
   onReward: (id: string) => void
   onRest: (choice: 'heal' | 'xp') => void
+  onNode: (i: number) => void
+  onBuy: (i: number) => void
+  onTreasure: () => void
+  onEvent: (i: number) => void
+  onLeave: () => void
   onRestart: () => void
   onChangePet: () => void
   onHelp: () => void
@@ -46,6 +52,7 @@ const FLOAT_COLOR: Record<FloatText['kind'], string> = {
   skill: 'font-display text-white text-3xl [text-shadow:3px_3px_0_#ff3d6e,5px_5px_0_#3a0d2a]',
   combo: 'font-display text-white text-2xl -rotate-6 [text-shadow:2px_2px_0_#ff3d6e,4px_4px_0_#3a0d2a]',
   xp: 'font-num text-violet text-base [text-shadow:0_2px_2px_#000]',
+  coin: 'font-num text-foil-1 text-lg [text-shadow:0_2px_2px_#000]',
 }
 
 interface FighterProps {
@@ -256,19 +263,21 @@ function RewardCards({ offer, relics, onReward }: { offer: string[]; relics: str
   )
 }
 
-export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onReward, onRest, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
+export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onReward, onRest, onNode, onBuy, onTreasure, onEvent, onLeave, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
   const { player, enemy, stage, score, status } = battle
   const ready = canUseSkill(battle) && !busy
   const megaReady = canMega(battle) && !busy
   const finalForm = battle.form === battle.pet.forms.length - 1
   const turnInfo = { pct: (battle.turnLeft / turnTime(battle, battle.turn)) * 100, secs: Math.ceil(battle.turnLeft / 1000) }
-  const total = battle.run.length
-  const rule = stageRule(battle)
-  const rest = status === 'rest'
+  const total = battle.map.length
+  const here = battle.run[stage - 1]
+  const playing = status === 'playing'
+  const rule = playing ? stageRule(battle) : undefined
+  const bossFight = here?.kind === 'boss'
+  const [mapOpen, setMapOpen] = useState(false)
   const { ailments } = battle
   const [relicInfo, setRelicInfo] = useState<string | null>(null)
   const relicCounts = [...new Set(battle.relics)].map((id) => ({ id, n: battle.relics.filter((r) => r === id).length }))
-  const playing = status === 'playing'
   const theme = themeOf(stage)
   const { info: evo, hold } = useEvolveBanner(battle)
   const lay = useFeetOffset()
@@ -295,41 +304,53 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       <div className="relative z-10 flex justify-between gap-2 text-xs font-bold">
         <span className="tag bg-night/75 px-2.5 py-0.5 lg:text-sm">
           <span>
-            {enemy.boss && !rest ? (
+            {bossFight ? (
               <>
                 <Icon name="crown" size={14} className="text-foil-1" /> <b className="foil-text font-display font-normal">BOSS</b> · {theme.name}
               </>
             ) : (
               <>
-                <b className="font-num">MÀN {stage}/{total}</b> · {theme.name}
+                <b className="font-num">TẦNG {stage}/{total}</b> · {theme.name}
               </>
             )}
           </span>
         </span>
         <span className="tag bg-night/75 px-2.5 py-0.5 lg:text-sm">
           <span>
-            <span className="text-dim">Điểm</span> <b className="font-num text-foil-1">{score}</b> <span className="text-dim">· Kỷ lục</span> <b className="font-num">{Math.max(best.bestScore, score)}</b>
+            <Coins n={battle.coins} /> <span className="text-dim">· Điểm</span> <b className="font-num text-foil-1">{score}</b> <span className="hidden text-dim sm:inline">· Kỷ lục</span> <b className="hidden font-num sm:inline">{Math.max(best.bestScore, score)}</b>
           </span>
         </span>
       </div>
 
-      {/* Chuyến đi: mỗi điểm dừng một ô (trận, tinh anh, nghỉ, boss) */}
-      <div className="relative z-10 mt-1.5 flex items-center justify-center gap-1">
-        {battle.run.map((n, i) => {
+      {/* Chuyến đi: các ô đã đi qua, ô hiện tại, các tầng phía trước (chưa biết sẽ rẽ lối nào), Boss ở cuối. Chạm để xem bản đồ. */}
+      <button
+        type="button"
+        onClick={() => setMapOpen(true)}
+        disabled={playing}
+        aria-label="Xem bản đồ"
+        title={playing ? 'Xem bản đồ sau khi xong trận' : 'Xem bản đồ'}
+        className="relative z-10 mx-auto mt-1.5 flex items-center justify-center gap-1 rounded-md px-1 transition enabled:hover:bg-white/10"
+      >
+        {battle.map.map((row, i) => {
+          const n = i < stage ? battle.run[i] : row.length === 1 ? row[0] : undefined
           const done = i + 1 < stage
           const cur = i + 1 === stage
+          const tone = cur
+            ? 'bg-gradient-to-br from-foil-1 via-foil-2 to-foil-3 text-night shadow-[0_0_0_2px_#fff,0_0_10px_var(--color-foil-2)]'
+            : done
+              ? 'bg-night/70 text-[#8bf7a6] opacity-60'
+              : n?.kind === 'boss'
+                ? 'bg-[#3a0f52]/90 text-[#ffd6f5] ring-1 ring-[#b04ad6]'
+                : 'bg-night/80 text-dim ring-1 ring-white/15'
           return (
-            <span
-              key={i}
-              title={NODE_INFO[n.kind].label}
-              className={`flex aspect-[63/88] w-4 items-center justify-center rounded-[3px] lg:w-5 ${cur ? 'bg-gradient-to-br from-foil-1 via-foil-2 to-foil-3 text-night shadow-[0_0_0_2px_#fff,0_0_10px_var(--color-foil-2)]' : done ? 'bg-night/70 text-[#8bf7a6] opacity-60' : n.kind === 'boss' ? 'bg-[#3a0f52]/90 text-[#ffd6f5] ring-1 ring-[#b04ad6]' : n.kind === 'elite' ? 'bg-night/80 text-[#ff8a8a] ring-1 ring-[#e0303d]/70' : n.kind === 'rest' ? 'bg-night/80 text-[#8bf7a6] ring-1 ring-[#22b35a]/70' : 'bg-night/80 text-dim ring-1 ring-white/15'}`}
-            >
-              <Icon name={done ? 'check' : NODE_INFO[n.kind].icon} size={12} />
+            <span key={i} title={n ? NODE_INFO[n.kind].label : 'Chưa chọn lối'} className={`flex aspect-[63/88] w-4 items-center justify-center rounded-[3px] lg:w-5 ${tone}`}>
+              {done ? <Icon name="check" size={12} /> : n ? <Icon name={NODE_INFO[n.kind].icon} size={12} /> : <span className="text-[9px] font-bold">?</span>}
             </span>
           )
         })}
-      </div>
-      {rule && !rest && (
+        {!playing && <Icon name="map" size={14} className="ml-1 text-dim" />}
+      </button>
+      {rule && (
         <div className="relative z-10 mt-1 flex justify-center">
           <span className="tag bg-gradient-to-r from-[#5b2a8f]/90 to-[#2a3f8f]/90 px-2.5 py-0.5 text-[11px] font-bold">
             <span>
@@ -472,7 +493,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
       {status === 'reward' && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 overflow-y-auto bg-night/80 p-3 text-center backdrop-blur-[2px]">
           <div className="foil-text font-display text-2xl lg:text-3xl">Chọn phần thưởng</div>
-          <div className="text-xs text-dim">{battle.picks > 1 ? `Tinh anh: được chọn ${battle.picks} lần` : 'Hồi 30% máu sau trận'}</div>
+          <div className="text-xs text-dim">{here?.kind === 'treasure' ? 'Rương báu: chọn 1 vật phẩm mang theo' : battle.picks > 1 ? `Tinh anh: được chọn ${battle.picks} lần` : `Rời trận sẽ hồi ${Math.round(BALANCE.stageHeal * 100)}% máu`}</div>
           <RewardCards offer={battle.offer} relics={battle.relics} onReward={onReward} />
         </div>
       )}
@@ -496,7 +517,18 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
         </div>
       )}
 
-      {status !== 'playing' && status !== 'reward' && status !== 'rest' && (
+      {status === 'map' && <MapView battle={battle} onPick={onNode} />}
+      {status === 'shop' && <ShopPanel battle={battle} onBuy={onBuy} onLeave={onLeave} />}
+      {status === 'treasure' && <TreasurePanel onOpen={onTreasure} />}
+      {status === 'event' && <EventPanel key={battle.event?.id} battle={battle} onChoose={onEvent} onLeave={onLeave} />}
+      {(status === 'rest' || status === 'shop' || status === 'event' || status === 'treasure' || status === 'reward') && !mapOpen && (
+        <button type="button" onClick={() => setMapOpen(true)} className="btn-ghost absolute left-[max(0.75rem,env(safe-area-inset-left))] top-[max(0.5rem,env(safe-area-inset-top))] z-[45] flex items-center gap-1.5 px-3 py-1.5 text-xs">
+          <Icon name="map" size={15} /> Bản đồ
+        </button>
+      )}
+      {mapOpen && !playing && status !== 'map' && <MapView battle={battle} onClose={() => setMapOpen(false)} />}
+
+      {(status === 'stageClear' || status === 'won' || status === 'lost') && (
         <div className="absolute inset-0 z-40 flex flex-col items-center justify-center gap-3 bg-night/70 p-3 text-center">
           {status === 'stageClear' ? (
             <>

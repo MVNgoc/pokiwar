@@ -249,3 +249,14 @@ body { font-family: var(--font-sans); color: #eef0ff; }
   box-shadow: 40px -16px 0 -2px #fff, 90px 4px 0 2px #fff, -36px 6px 0 -6px #fff;
   animation: cloud-drift linear infinite;
 }
+
+/* Bản đồ chuyến đi: ô có thể chọn phát sáng, đường đi chảy; rương rung khi mở */
+@keyframes map-pick { 0%, 100% { box-shadow: 0 0 0 2px rgba(127, 227, 255, .9), 0 0 6px rgba(127, 227, 255, .5); } 50% { box-shadow: 0 0 0 3px #fff, 0 0 18px rgba(127, 227, 255, .95); } }
+.map-pick { animation: map-pick 1.2s ease-in-out infinite; }
+@keyframes map-flow { to { stroke-dashoffset: -20; } }
+.map-flow { animation: map-flow .8s linear infinite; }
+@keyframes bounce-slow { 0%, 100% { translate: 0 0; } 50% { translate: 0 -8px; } }
+.animate-bounce-slow { animation: bounce-slow 1.6s ease-in-out infinite; }
+@keyframes chest-shake { 0%, 100% { rotate: 0deg; scale: 1; } 20% { rotate: -8deg; } 40% { rotate: 8deg; scale: 1.08; } 60% { rotate: -6deg; } 80% { rotate: 4deg; scale: 1.15; } }
+.chest-shake { animation: chest-shake .65s ease-in-out; }
+@media (prefers-reduced-motion: reduce) { .map-pick, .map-flow, .animate-bounce-slow, .chest-shake { animation: none; } }

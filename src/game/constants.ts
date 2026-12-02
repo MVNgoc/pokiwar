@@ -1,8 +1,8 @@
 import type { Ailment, Element, EnemyTrait, Hazard } from './types'
 
 export const BOARD_SIZE = 8
-/** Độ dài chuyến đi (số điểm dừng, tính cả điểm nghỉ và Boss): ngẫu nhiên trong khoảng này. */
-export const RUN_LENGTH: [number, number] = [8, 10]
+/** Số tầng của bản đồ chuyến đi (tính cả tầng đầu và Boss): ngẫu nhiên trong khoảng này. */
+export const RUN_LENGTH: [number, number] = [9, 11]
 export const MIN_MATCH = 3
 
 export const ELEMENTS: Element[] = ['kim', 'moc', 'thuy', 'hoa', 'tho']
@@ -75,6 +75,16 @@ export const BALANCE = {
   restHeal: 0.5, // điểm nghỉ: chọn hồi máu
   restXp: 60, // điểm nghỉ: hoặc nhận XP
   rewardHeal: 0.25, // phần thưởng "nghỉ ngơi" thay vì vật phẩm
+  coinNormal: 14, // xu khi thắng trận thường (cộng thêm theo độ khó)
+  coinElite: 32, // xu khi thắng tinh anh
+  coinStep: 3, // xu cộng thêm mỗi bậc độ khó
+  treasureCoins: [25, 45] as [number, number], // xu trong rương báu
+  priceRelic: 60, // giá vật phẩm thường ở cửa hàng
+  priceMechanic: 80, // giá vật phẩm cơ chế
+  priceHeal: 25, // giá hồi máu ở cửa hàng
+  shopHeal: 0.35, // hồi % máu tối đa khi mua
+  priceXp: 30, // giá gói kinh nghiệm
+  shopXp: 50, // XP nhận khi mua
   interruptPct: 0.2, // gây ≥ 20% máu tối đa kẻ địch lúc nó tụ lực thì ngắt chiêu
   interruptRageKeep: 0.3, // bị ngắt: giữ lại 30% Nộ
   poisonPct: 0.05, // độc: mất 5% máu tối đa mỗi lượt
