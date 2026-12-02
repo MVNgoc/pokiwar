@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { canMega, canUseSkill, currentForm, nextEvolveXp, stageRule, turnTime } from '../game/combat'
 import { BALANCE, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
@@ -55,28 +55,45 @@ interface FighterProps {
   /** đang có lượt */
   active: boolean
   floats: FloatText[]
-  badges?: React.ReactNode
+  /** nhãn trạng thái (phần tử false/null bị bỏ qua) */
+  badges?: React.ReactNode[]
   /** khung trạng thái (để đo chỗ đặt chân nhân vật) */
   hudRef?: React.Ref<HTMLDivElement>
   children: React.ReactNode
 }
 
-function Chip({ text, tone, icon }: { text: string; tone: string; icon: IconName }) {
+/** Chạm vào nhãn trạng thái: hiện mô tả đầy đủ trong khung trạng thái của bên đó */
+const TipContext = createContext<(text: string) => void>(() => {})
+
+/**
+ * Nhãn trạng thái gọn: icon (kèm số ngắn nếu có, ví dụ lượt còn lại). Mô tả đầy đủ hiện khi rê chuột (title) hoặc chạm.
+ * `label` hiện chữ ngắn thường trực (dùng cho cảnh báo quan trọng như tụ lực).
+ */
+function Chip({ text, tone, icon, short, label }: { text: string; tone: string; icon: IconName; short?: string | number; label?: string }) {
+  const tip = useContext(TipContext)
   return (
-    <span className={`tag px-1.5 py-px text-[10px] font-bold leading-tight text-white shadow ${tone}`}>
+    <button type="button" title={text} aria-label={text} onClick={() => tip(text)} className={`tag pointer-events-auto px-1 py-0.5 text-[10px] font-bold leading-none text-white shadow active:scale-95 lg:px-1.5 lg:text-[11px] ${tone}`}>
       <span>
-        <Icon name={icon} size={10} />
-        {text}
+        <Icon name={icon} size={11} />
+        {label ?? (short !== undefined && <span className="font-num">{short}</span>)}
       </span>
-    </span>
+    </button>
   )
 }
 
 /** Phần giao diện (HTML) của mỗi bên: tên, thanh máu/Nộ/đồng hồ và chữ sát thương nổi. Nhân vật 3D vẽ ở lớp phía sau. */
 function Fighter({ name, el, side, active, floats, badges, hudRef, children }: FighterProps) {
+  const chips = (badges ?? []).filter(Boolean)
+  const [tip, setTip] = useState<string | null>(null)
+  const tipTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
+  const showTip = (text: string) => {
+    setTip((cur) => (cur === text ? null : text))
+    clearTimeout(tipTimer.current)
+    tipTimer.current = setTimeout(() => setTip(null), 2800)
+  }
+  useEffect(() => () => clearTimeout(tipTimer.current), [])
   return (
     <div className={`relative flex w-[38%] max-w-[230px] flex-col items-center gap-1 transition-[opacity,filter] duration-300 lg:max-w-[300px] ${side === 'left' ? 'ml-[max(8px,calc(14%-min(18%,var(--half))))]' : 'mr-[max(8px,calc(14%-min(18%,var(--half))))]'} ${active ? '' : 'opacity-80 saturate-50'}`}>
-      {badges && <div className="flex flex-wrap justify-center gap-1">{badges}</div>}
       {/* chỗ trống để nhân vật 3D hiện ra phía sau */}
       <div className="h-[clamp(80px,19dvh,140px)] w-full lg:h-[clamp(140px,22dvh,210px)]" />
       <div ref={hudRef} className="relative w-full">
@@ -85,8 +102,18 @@ function Fighter({ name, el, side, active, floats, badges, hudRef, children }: F
           {active && <span className="text-[var(--f1)]">▶</span>}
           {name}
         </div>
+        {/* nhãn trạng thái nằm trong khung (không che hình nhân vật phía trên) */}
+        {chips.length > 0 && (
+          <TipContext.Provider value={showTip}>
+            <div className="mb-1 flex flex-wrap gap-1">{chips}</div>
+          </TipContext.Provider>
+        )}
         {children}
       </div>
+        {/* mô tả nhãn vừa chạm: ô nổi phía trên khung (không đổi chiều cao khung nên nhân vật không bị xê dịch) */}
+        {tip && (
+          <div className="notice-pop panel pointer-events-none absolute inset-x-0 bottom-full z-20 mb-1.5 px-2 py-1 text-[10px] leading-snug lg:text-xs">{tip}</div>
+        )}
         {floats.map((f) => (
           <span
             key={f.id}
@@ -341,14 +368,12 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
             </>
           }
           active={playing && battle.turn === 'player'} floats={floats.filter((f) => f.side === 'player')}
-          badges={
-            <>
-              {battle.mega > 0 && <Chip icon="star" tone="bg-fuchsia-600" text={`Mega ${battle.mega}`} />}
-              {ailments.poison > 0 && <Chip icon="skull" tone="bg-purple-700" text={`Độc ${ailments.poison}`} />}
-              {ailments.seal > 0 && <Chip icon="lock" tone="bg-slate-600" text={`Phong ấn ${ailments.seal}`} />}
-              {ailments.weaken > 0 && <Chip icon="down" tone="bg-orange-800" text={`Suy yếu ${ailments.weaken}`} />}
-            </>
-          }
+          badges={[
+            battle.mega > 0 && <Chip key="mega" icon="star" tone="bg-fuchsia-600" short={battle.mega} text={`Mega: còn ${battle.mega} lượt`} />,
+            ailments.poison > 0 && <Chip key="poison" icon="skull" tone="bg-purple-700" short={ailments.poison} text={`Độc: mất máu mỗi lượt, còn ${ailments.poison} lượt`} />,
+            ailments.seal > 0 && <Chip key="seal" icon="lock" tone="bg-slate-600" short={ailments.seal} text={`Phong ấn: không dùng được kỹ năng, còn ${ailments.seal} lượt`} />,
+            ailments.weaken > 0 && <Chip key="weaken" icon="down" tone="bg-orange-800" short={ailments.weaken} text={`Suy yếu: ngọc yếu đi, còn ${ailments.weaken} lượt`} />,
+          ]}
         >
           <StatusBars hp={player.hp} maxHp={player.maxHp} rage={player.rage} maxRage={player.maxRage} shield={player.shield} turn={playing && battle.turn === 'player' ? turnInfo : null} xp={{ value: battle.xp, next: nextEvolveXp(battle), prev: battle.form > 0 ? BALANCE.evolveXp[battle.form - 1] : 0 }} />
         </Fighter>
@@ -364,21 +389,19 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
           }
           active={playing && battle.turn === 'enemy'}
           floats={floats.filter((f) => f.side === 'enemy')}
-          badges={
-            <>
-              {enemy.winding > 0 && (
-                <Chip icon="warn" tone="animate-pulse bg-red-600" text={`Tụ lực ${enemy.winding}/${enemy.windupNeed}: ${enemy.skill.name}`} />
-              )}
-              {enemy.form > 0 && <Chip icon="star" tone="bg-fuchsia-700" text={`Tiến hóa ${enemy.form}/${BALANCE.enemyEvolveXp.length}`} />}
-              {enemy.elite && <Chip icon="skull" tone="bg-amber-700" text="Tinh anh" />}
-              {enemy.traits.includes('armor') && <Chip icon="shield" tone="bg-sky-800" text="Giáp" />}
-              {enemy.traits.includes('regen') && <Chip icon="regen" tone="bg-emerald-800" text="Hồi phục" />}
-              {enemy.traits.includes('frenzy') && <Chip icon="flame" tone={enemy.enraged ? 'bg-red-700' : 'bg-stone-700'} text={enemy.enraged ? 'Cuồng nộ' : 'Cuồng nộ ở nửa máu'} />}
-              {enemy.skill.effect === 'poison' && <Chip icon="skull" tone="bg-purple-800" text="Chiêu gây độc" />}
-              {enemy.skill.effect === 'seal' && <Chip icon="lock" tone="bg-slate-700" text="Chiêu phong ấn" />}
-              {enemy.skill.effect === 'weaken' && <Chip icon="down" tone="bg-orange-900" text="Chiêu làm yếu" />}
-            </>
-          }
+          badges={[
+            enemy.winding > 0 && (
+              <Chip key="wind" icon="warn" tone="animate-pulse bg-red-600" label={`Tụ lực ${enemy.winding}/${enemy.windupNeed}`} text={`Tụ lực ${enemy.winding}/${enemy.windupNeed}: sắp tung ${enemy.skill.name}. Gây đủ 20% máu tối đa của nó hoặc làm nó choáng để ngắt chiêu.`} />
+            ),
+            enemy.elite && <Chip key="elite" icon="skull" tone="bg-amber-700" text="Tinh anh: mạnh hơn, thắng được chọn 2 phần thưởng" />,
+            enemy.form > 0 && <Chip key="evo" icon="star" tone="bg-fuchsia-700" short={`${enemy.form}/${BALANCE.enemyEvolveXp.length}`} text={`Đã tiến hóa ${enemy.form}/${BALANCE.enemyEvolveXp.length} lần`} />,
+            enemy.traits.includes('armor') && <Chip key="armor" icon="shield" tone="bg-sky-800" text="Giáp: tự dựng giáp mỗi lượt" />,
+            enemy.traits.includes('regen') && <Chip key="regen" icon="regen" tone="bg-emerald-800" text="Hồi phục: tự hồi máu mỗi lượt" />,
+            enemy.traits.includes('frenzy') && <Chip key="frenzy" icon="flame" tone={enemy.enraged ? 'bg-red-700' : 'bg-stone-700'} text={enemy.enraged ? 'Cuồng nộ: đang mạnh hẳn lên' : 'Cuồng nộ: mạnh hẳn lên khi còn nửa máu'} />,
+            enemy.skill.effect === 'poison' && <Chip key="fx" icon="skull" tone="bg-purple-800" text="Chiêu gây độc: bạn mất máu mỗi lượt" />,
+            enemy.skill.effect === 'seal' && <Chip key="fx" icon="lock" tone="bg-slate-700" text="Chiêu phong ấn: bạn không dùng được kỹ năng" />,
+            enemy.skill.effect === 'weaken' && <Chip key="fx" icon="down" tone="bg-orange-900" text="Chiêu làm yếu: ngọc của bạn yếu đi" />,
+          ]}
         >
           <StatusBars hp={enemy.hp} maxHp={enemy.maxHp} rage={enemy.rage} maxRage={enemy.maxRage} shield={enemy.shield} turn={playing && battle.turn === 'enemy' ? turnInfo : null} xp={{ value: enemy.xp, next: enemy.form < BALANCE.enemyEvolveXp.length ? BALANCE.enemyEvolveXp[enemy.form] : null, prev: enemy.form > 0 ? BALANCE.enemyEvolveXp[enemy.form - 1] : 0, label: 'Tiến hóa', tone: 'from-fuchsia-500 to-pink-300' }} />
         </Fighter>
