@@ -597,7 +597,7 @@ const canvasTex = (() => {
   }
 })()
 /** đốm sáng tròn có 4 cánh sao */
-const sparkTex = () =>
+export const sparkTex = () =>
   canvasTex('spark', 64, 64, (g) => {
     const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
     r.addColorStop(0, 'rgba(255,255,255,1)')
@@ -615,7 +615,7 @@ const sparkTex = () =>
     g.fill()
   })
 /** vòng tròn mềm (sóng xung kích) */
-const ringTex = () =>
+export const ringTex = () =>
   canvasTex('ring', 128, 128, (g) => {
     const r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
     r.addColorStop(0, 'rgba(255,255,255,0)')
@@ -625,6 +625,27 @@ const ringTex = () =>
     r.addColorStop(1, 'rgba(255,255,255,0)')
     g.fillStyle = r
     g.fillRect(0, 0, 128, 128)
+  })
+/** chiếc lá (hào quang hệ Mộc) */
+export const leafTex = () =>
+  canvasTex('leaf', 64, 64, (g) => {
+    g.translate(32, 32)
+    g.rotate(-Math.PI / 4)
+    const l = g.createLinearGradient(-26, 0, 26, 0)
+    l.addColorStop(0, 'rgba(255,255,255,.75)')
+    l.addColorStop(1, 'rgba(255,255,255,1)')
+    g.fillStyle = l
+    g.beginPath()
+    g.moveTo(-26, 0)
+    g.quadraticCurveTo(0, -17, 26, 0)
+    g.quadraticCurveTo(0, 17, -26, 0)
+    g.fill()
+    g.strokeStyle = 'rgba(0,0,0,.25)'
+    g.lineWidth = 2
+    g.beginPath()
+    g.moveTo(-22, 0)
+    g.lineTo(22, 0)
+    g.stroke()
   })
 /** dải dọc: sáng ở chân, mờ dần lên trên (cột sáng) */
 const columnTex = () =>
