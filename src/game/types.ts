@@ -134,6 +134,17 @@ export interface ShopItem {
   sold?: boolean
 }
 
+export interface RunTally {
+  /** id kẻ địch đã hạ (theo điểm dừng) */
+  kills: string[]
+  elites: number
+  maxCombo: number
+  megas: number
+  rests: number
+  /** tổng xu kiếm được */
+  coins: number
+}
+
 export type Status = 'playing' | 'stageClear' | 'reward' | 'rest' | 'map' | 'shop' | 'event' | 'treasure' | 'won' | 'lost'
 
 export interface BattleState {
@@ -152,6 +163,11 @@ export interface BattleState {
   coins: number
   /** hàng của cửa hàng đang ghé */
   shop: ShopItem[]
+  /** bậc khó (0 = thường) và các vật phẩm chưa mở khoá (không xuất hiện trong chuyến đi) */
+  asc: number
+  locked: string[]
+  /** thống kê chuyến đi (sổ tay, thành tựu, Tinh Thạch) */
+  tally: RunTally
   /** sự kiện đang gặp và kết quả sau khi chọn */
   event?: { id: string; result?: string }
   status: Status

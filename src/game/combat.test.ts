@@ -517,7 +517,11 @@ for (let guard = 0; guard < 200 && walk.status !== 'won'; guard++) {
   else if (walk.status === 'stageClear') walk = toReward(walk)
   else if (walk.status === 'treasure') walk = openTreasure(walk).state
   else if (walk.status === 'shop') walk = leaveNode(walk)
-  else if (walk.status === 'event') walk = walk.event?.result ? leaveNode(walk) : chooseEvent(walk, walk.event!.id === 'duel' ? 0 : 1).state
+  else if (walk.status === 'event') {
+    const ev = EVENTS.find((e) => e.id === walk.event!.id)!
+    const pick = walk.event!.id === 'duel' ? 0 : ev.choices.findIndex((c) => (c.cost ?? 0) <= walk.coins)
+    walk = walk.event?.result ? leaveNode(walk) : chooseEvent(walk, pick).state
+  }
   else walk = kill(walk)
 }
 assert.equal(walk.status, 'won')

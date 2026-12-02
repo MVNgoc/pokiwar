@@ -4,6 +4,8 @@ import { BALANCE, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
 import { NODE_INFO, RULE_INFO, ruleText } from '../game/run'
 import { Coins, EventPanel, MapView, ShopPanel, TreasurePanel } from './RunScreens'
+import { Shards } from './MetaPanels'
+import { ACHIEVEMENTS, type RunEnd } from '../game/meta'
 import type { PetRecord } from '../game/storage'
 import type { BattleState, Side } from '../game/types'
 import type { Cast, FloatText } from '../hooks/useGame'
@@ -36,6 +38,8 @@ interface Props {
   onTreasure: () => void
   onEvent: (i: number) => void
   onLeave: () => void
+  /** kết quả lâu dài khi ván kết thúc */
+  runEnd?: RunEnd | null
   onRestart: () => void
   onChangePet: () => void
   onHelp: () => void
@@ -263,7 +267,7 @@ function RewardCards({ offer, relics, onReward }: { offer: string[]; relics: str
   )
 }
 
-export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onReward, onRest, onNode, onBuy, onTreasure, onEvent, onLeave, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
+export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onReward, onRest, onNode, onBuy, onTreasure, onEvent, onLeave, runEnd, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
   const { player, enemy, stage, score, status } = battle
   const ready = canUseSkill(battle) && !busy
   const megaReady = canMega(battle) && !busy
@@ -312,6 +316,11 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
               <>
                 <b className="font-num">TẦNG {stage}/{total}</b> · {theme.name}
               </>
+            )}
+            {battle.asc > 0 && (
+              <span className="ml-1 text-[#ff8a8a]" title={`Bậc khó ${battle.asc}`}>
+                · <Icon name="peak" size={13} /> <b className="font-num">{battle.asc}</b>
+              </span>
             )}
           </span>
         </span>
@@ -556,6 +565,27 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
                   `Kỷ lục: ${best.bestScore}`
                 )} · Thắng: {best.wins} lần
               </div>
+              {runEnd && (
+                <div className="flex w-full flex-col items-center gap-1.5 rounded-lg bg-black/30 px-3 py-2 ring-1 ring-cyan/30">
+                  <div className="flex items-center gap-1.5 text-sm">
+                    Nhận <Shards n={runEnd.gained} className="text-base" /> <span className="text-dim">Tinh Thạch</span>
+                  </div>
+                  {runEnd.achieved.map((id) => {
+                    const a = ACHIEVEMENTS.find((x) => x.id === id)!
+                    return (
+                      <div key={id} className="flex items-center gap-1.5 text-xs">
+                        <Icon name="trophy" size={13} className="text-foil-1" /> Thành tựu <b className="text-foil-1">{a.name}</b>
+                        <Shards n={a.reward} className="text-[11px]" />
+                      </div>
+                    )
+                  })}
+                  {runEnd.ascUnlocked && (
+                    <div className="flex items-center gap-1.5 text-xs font-bold text-[#ff8a8a]">
+                      <Icon name="peak" size={14} /> Đã mở Bậc khó {runEnd.ascUnlocked}!
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="flex gap-3">
                 <button onClick={onRestart} className="btn-foil px-6 py-3">
                   Chơi lại

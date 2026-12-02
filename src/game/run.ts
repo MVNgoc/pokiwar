@@ -45,11 +45,11 @@ function makeRule(kind: NodeKind, level: number, rand: Rand): StageRule | undefi
 }
 
 /** Chọn loại cho một ô ở tầng giữa (tỉ lệ theo tầng: tinh anh và điểm nghỉ chỉ xuất hiện từ tầng 3) */
-function rollKind(layer: number, depth: number, rand: Rand): NodeKind {
+function rollKind(layer: number, depth: number, rand: Rand, asc = 0): NodeKind {
   const table: [NodeKind, number][] = [
     ['normal', 45],
     ['event', 20],
-    ['elite', layer >= 3 ? 15 : 0],
+    ['elite', layer >= 3 ? (asc >= 4 ? 28 : 15) : 0],
     ['shop', layer >= 2 ? 8 : 0],
     ['treasure', layer >= 2 ? 6 : 0],
     ['rest', layer >= 3 && layer <= depth - 4 ? 8 : 0],
@@ -81,9 +81,9 @@ function connect(n: number, m: number, rand: Rand): number[][] {
 /**
  * Sinh bản đồ chuyến đi: tầng đầu một trận dễ, các tầng giữa 2-3 lối rẽ (trận, sự kiện, tinh anh,
  * cửa hàng, rương báu, điểm nghỉ), tầng áp chót chọn nghỉ hoặc mua sắm, tầng cuối là Boss.
- * Kẻ địch mạnh dần theo tầng (level 1 → 5) và hạn chế lặp lại.
+ * Kẻ địch mạnh dần theo tầng (level 1 → 5) và hạn chế lặp lại. Bậc khó 4+ có nhiều Tinh anh hơn.
  */
-export function buildMap(rand: Rand = Math.random): RunMap {
+export function buildMap(rand: Rand = Math.random, asc = 0): RunMap {
   const [lo, hi] = RUN_LENGTH
   const depth = lo + Math.floor(rand() * (hi - lo + 1))
   const kinds: NodeKind[][] = []
@@ -92,7 +92,7 @@ export function buildMap(rand: Rand = Math.random): RunMap {
     else if (L === depth - 1) kinds.push(['boss'])
     else if (L === depth - 2) kinds.push(['rest', 'shop'])
     else {
-      const row = Array.from({ length: rand() < 0.5 ? 2 : 3 }, () => rollKind(L, depth, rand))
+      const row = Array.from({ length: rand() < 0.5 ? 2 : 3 }, () => rollKind(L, depth, rand, asc))
       // mỗi tầng giữa có ít nhất một trận
       if (!row.some((k) => k === 'normal' || k === 'elite')) row[Math.floor(rand() * row.length)] = 'normal'
       kinds.push(row)
