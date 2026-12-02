@@ -502,7 +502,7 @@ export default function FxLayer({ cast, playerX, enemyX }: { cast: Cast; playerX
  * tới đỉnh ở ~1.25 giây (lúc đó hình đổi), rồi tia sáng nổ tung ra mọi hướng.
  */
 /** Thời điểm đỉnh (trắng xóa, lúc hình đổi) và kết thúc của từng kiểu, tính bằng giây. */
-export const EVOLVE_TIMING = { mega: { peak: 1.25, end: 2.3 }, evo: { peak: 1.0, end: 1.8 } } as const
+export const EVOLVE_TIMING = { mega: { peak: 1.25, end: 2.3 }, evo: { peak: 1.6, end: 2.9 } } as const
 export function MegaEvolveFx({ x, variant = 'mega' }: { x: number; variant?: 'mega' | 'evo' }) {
   const t0 = useMemo(() => performance.now(), [])
   const tex = getFx('shine')
@@ -571,6 +571,269 @@ export function MegaEvolveFx({ x, variant = 'mega' }: { x: number; variant?: 'me
       {Array.from({ length: R }, (_, i) => (
         <sprite key={`r${i}`} ref={(el) => void (rays.current[i] = el)} visible={false}>
           <spriteMaterial {...mat} />
+        </sprite>
+      ))}
+    </group>
+  )
+}
+
+/* ===== Tiến hóa thường: tụ năng lượng theo màu hệ, cột sáng, chớp trắng, sóng xung kích và mưa sao ===== */
+
+/** Texture vẽ bằng canvas (không phụ thuộc ảnh cá nhân), tạo một lần rồi dùng lại. */
+const canvasTex = (() => {
+  const cache = new Map<string, THREE.Texture>()
+  return (key: string, w: number, h: number, draw: (g: CanvasRenderingContext2D) => void) => {
+    let t = cache.get(key)
+    if (!t) {
+      const c = document.createElement('canvas')
+      c.width = w
+      c.height = h
+      draw(c.getContext('2d')!)
+      t = new THREE.CanvasTexture(c)
+      t.colorSpace = THREE.SRGBColorSpace
+      cache.set(key, t)
+    }
+    return t
+  }
+})()
+/** đốm sáng tròn có 4 cánh sao */
+const sparkTex = () =>
+  canvasTex('spark', 64, 64, (g) => {
+    const r = g.createRadialGradient(32, 32, 0, 32, 32, 32)
+    r.addColorStop(0, 'rgba(255,255,255,1)')
+    r.addColorStop(0.22, 'rgba(255,255,255,.5)')
+    r.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = r
+    g.fillRect(0, 0, 64, 64)
+    g.fillStyle = 'rgba(255,255,255,.85)'
+    g.beginPath()
+    g.moveTo(32, 2)
+    g.quadraticCurveTo(34.5, 29.5, 62, 32)
+    g.quadraticCurveTo(34.5, 34.5, 32, 62)
+    g.quadraticCurveTo(29.5, 34.5, 2, 32)
+    g.quadraticCurveTo(29.5, 29.5, 32, 2)
+    g.fill()
+  })
+/** vòng tròn mềm (sóng xung kích) */
+const ringTex = () =>
+  canvasTex('ring', 128, 128, (g) => {
+    const r = g.createRadialGradient(64, 64, 0, 64, 64, 64)
+    r.addColorStop(0, 'rgba(255,255,255,0)')
+    r.addColorStop(0.6, 'rgba(255,255,255,0)')
+    r.addColorStop(0.8, 'rgba(255,255,255,1)')
+    r.addColorStop(0.88, 'rgba(255,255,255,.45)')
+    r.addColorStop(1, 'rgba(255,255,255,0)')
+    g.fillStyle = r
+    g.fillRect(0, 0, 128, 128)
+  })
+/** dải dọc: sáng ở chân, mờ dần lên trên (cột sáng) */
+const columnTex = () =>
+  canvasTex('column', 4, 128, (g) => {
+    const l = g.createLinearGradient(0, 0, 0, 128)
+    l.addColorStop(0, 'rgba(255,255,255,0)')
+    l.addColorStop(0.55, 'rgba(255,255,255,.45)')
+    l.addColorStop(1, 'rgba(255,255,255,1)')
+    g.fillStyle = l
+    g.fillRect(0, 0, 4, 128)
+  })
+
+const WHITE = new THREE.Color('#ffffff')
+const GOLD = new THREE.Color('#ffe27a')
+const BODY = 0.95 // độ cao giữa thân nhân vật
+
+/**
+ * Tiến hóa thường (`tier` = dạng mới: 1 hoặc 2).
+ * 0 → peak: đốm sáng màu hệ bốc lên từ bục và xoáy vào thân, vòng sáng co dần trên mặt đất, cột sáng dâng lên.
+ * peak: chớp trắng (hình đổi ngay lúc này).
+ * peak → end: sóng xung kích trên mặt đất, vòng sáng nở ra, tia sáng tỏa ra, sao vàng rơi lấp lánh.
+ * Dạng cuối (tier 2) to hơn, nhiều hạt hơn và có thêm vòng thứ hai.
+ */
+export function EvolveFx3D({ x, color, tier = 1 }: { x: number; color: string; tier?: number }) {
+  const t0 = useMemo(() => performance.now(), [])
+  const { peak: P, end: E } = EVOLVE_TIMING.evo
+  const big = tier >= 2
+  const K = big ? 1.25 : 1
+  const M = big ? 34 : 24
+  const R = big ? 14 : 10
+  const S = big ? 22 : 14
+  const el = useMemo(() => new THREE.Color(color), [color])
+  const motes = useMemo(() => Array.from({ length: M }, (_, i) => ({ a: Math.random() * Math.PI * 2, start: (i / M) * P * 0.62, r: 0.9 + Math.random() * 0.6, spin: 4 + Math.random() * 3 })), [M, P])
+  const stars = useMemo(() => Array.from({ length: S }, (_, i) => ({ x: (Math.random() - 0.5) * 3.4 * K, y: 2.1 + Math.random() * 1.2, z: 0.3 + Math.random() * 0.6, d: i * 0.035, sp: 8 + Math.random() * 10 })), [S, K])
+
+  const moteRefs = useRef<(THREE.Sprite | null)[]>([])
+  const rayRefs = useRef<(THREE.Sprite | null)[]>([])
+  const starRefs = useRef<(THREE.Sprite | null)[]>([])
+  const chargeRings = useRef<(THREE.Mesh | null)[]>([])
+  const shock = useRef<(THREE.Mesh | null)[]>([])
+  const column = useRef<THREE.Mesh>(null)
+  const halo = useRef<THREE.Sprite>(null)
+  const flash = useRef<THREE.Sprite>(null)
+  const ring = useRef<THREE.Sprite>(null)
+
+  useFrame(() => {
+    const t = (performance.now() - t0) / 1000
+    const c = new THREE.Color()
+    const charge = clamp01(t / P)
+
+    // đốm sáng bốc lên, xoáy vào thân, đổi dần từ màu hệ sang trắng
+    motes.forEach((m, i) => {
+      const sp = moteRefs.current[i]
+      if (!sp) return
+      const k = clamp01((t - m.start) / (P - m.start))
+      sp.visible = t > m.start && t < P
+      if (!sp.visible) return
+      const a = m.a + k * m.spin
+      const r = m.r * K * Math.pow(1 - k, 1.3) + 0.08
+      sp.position.set(Math.cos(a) * r, 0.05 + k * BODY, Math.sin(a) * r * 0.5 + 0.35)
+      sp.scale.setScalar((0.26 - 0.12 * k) * K * (0.8 + 0.2 * Math.sin(t * 30 + i)))
+      sp.material.color.copy(c.copy(el).lerp(WHITE, k * k))
+      sp.material.opacity = Math.min(1, k * 6)
+    })
+
+    // vòng sáng co dần trên mặt đất (2 nhịp lệch pha), nhanh dần khi gần đỉnh
+    chargeRings.current.forEach((m, j) => {
+      if (!m) return
+      const ph = (t * (1.6 + charge * 1.8) + j * 0.5) % 1
+      m.visible = t < P
+      if (!m.visible) return
+      const sc = (3.2 * (1 - ph) + 0.6) * K
+      m.scale.set(sc, sc, 1)
+      ;(m.material as THREE.MeshBasicMaterial).opacity = Math.sin(ph * Math.PI) * 0.75 * Math.min(1, t * 2)
+      ;(m.material as THREE.MeshBasicMaterial).color.copy(el)
+    })
+
+    // cột sáng: dâng lên lúc tụ lực, bùng ở đỉnh rồi thu hẹp và tắt
+    if (column.current) {
+      const m = column.current
+      const after = clamp01((t - P) / 0.7)
+      m.visible = t < P + 0.7
+      if (m.visible) {
+        const w = t < P ? 0.55 + 0.3 * charge : (1.25 - after * 1.1) * 1
+        const h = t < P ? 0.25 + 0.75 * charge * charge : 1 + after * 0.4
+        m.scale.set(w * K, h, w * K)
+        const mat = m.material as THREE.MeshBasicMaterial
+        mat.opacity = t < P ? 0.55 * charge * charge : 0.9 * (1 - after)
+        mat.color.copy(c.copy(el).lerp(WHITE, t < P ? charge * 0.5 : 0.7))
+      }
+    }
+
+    // quầng sáng sau lưng: phình dần tới đỉnh, rồi tan
+    if (halo.current) {
+      const h = halo.current
+      const grow = t < P ? Math.pow(charge, 1.5) : 1 - clamp01((t - P) / 0.9)
+      h.visible = grow > 0.01
+      const sc = (0.6 + grow * 2.4) * K
+      h.scale.set(sc, sc, 1)
+      h.material.rotation = t * 1.8
+      h.material.opacity = 0.85 * grow
+      h.material.color.copy(c.copy(el).lerp(WHITE, charge * 0.6))
+    }
+
+    // chớp trắng đúng lúc đổi hình
+    if (flash.current) {
+      const k = clamp01((t - P + 0.08) / 0.5)
+      flash.current.visible = k > 0 && k < 1
+      const sc = (0.6 + Math.pow(k, 0.5) * 4.5) * K
+      flash.current.scale.set(sc, sc, 1)
+      flash.current.material.opacity = 1 - k
+    }
+
+    // sóng xung kích trên mặt đất (dạng cuối có thêm vòng thứ hai trễ hơn)
+    shock.current.forEach((m, j) => {
+      if (!m) return
+      const k = clamp01((t - P - j * 0.18) / 0.95)
+      m.visible = k > 0 && k < 1
+      if (!m.visible) return
+      const sc = (0.6 + (1 - Math.pow(1 - k, 2.5)) * 5.2) * K
+      m.scale.set(sc, sc, 1)
+      const mat = m.material as THREE.MeshBasicMaterial
+      mat.opacity = Math.pow(1 - k, 1.4)
+      mat.color.copy(j ? GOLD : c.copy(el).lerp(WHITE, 0.35))
+    })
+
+    // vòng sáng đứng nở ra quanh thân
+    if (ring.current) {
+      const k = clamp01((t - P) / 0.75)
+      ring.current.visible = k > 0 && k < 1
+      const sc = (0.8 + (1 - Math.pow(1 - k, 2)) * 3.6) * K
+      ring.current.scale.set(sc, sc, 1)
+      ring.current.material.opacity = 0.9 * (1 - k)
+      ring.current.material.color.copy(c.copy(el).lerp(WHITE, 0.5))
+    }
+
+    // tia sáng tỏa ra, xen kẽ màu hệ và vàng
+    rayRefs.current.forEach((sp, i) => {
+      if (!sp) return
+      const k = clamp01((t - P) / (E - P - 0.15))
+      sp.visible = k > 0 && k < 1
+      if (!sp.visible) return
+      const a = (i / R) * Math.PI * 2 + 0.3
+      const r = 2.6 * K * (1 - Math.pow(1 - k, 2.4))
+      sp.position.set(Math.cos(a) * r, BODY + Math.sin(a) * r * 0.75, 0.6)
+      sp.scale.setScalar(0.5 * K * (1 - k * 0.6))
+      sp.material.rotation = k * 4
+      sp.material.opacity = 1 - k
+      sp.material.color.copy(i % 2 ? GOLD : c.copy(el).lerp(WHITE, 0.4))
+    })
+
+    // sao vàng rơi lấp lánh sau khi tiến hóa xong
+    stars.forEach((st, i) => {
+      const sp = starRefs.current[i]
+      if (!sp) return
+      const k = clamp01((t - P - 0.1 - st.d) / 1.15)
+      sp.visible = k > 0 && k < 1
+      if (!sp.visible) return
+      sp.position.set(st.x + Math.sin(k * 6 + i) * 0.12, st.y - k * 1.9, st.z)
+      sp.scale.setScalar(0.2 * K * (1 - k * 0.4))
+      sp.material.rotation = k * 3
+      sp.material.opacity = (1 - k) * (0.55 + 0.45 * Math.sin(t * st.sp + i))
+    })
+  })
+
+  const spark = sparkTex()
+  const halTex = getFx('shine') ?? spark
+  const rt = ringTex()
+  const add = { transparent: true, depthWrite: false, blending: ADD } as const
+  return (
+    <group position={[x, 0, 0]}>
+      {[0, 1].map((j) => (
+        <mesh key={`c${j}`} ref={(el) => void (chargeRings.current[j] = el)} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.04, 0]} visible={false}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial map={rt} {...add} />
+        </mesh>
+      ))}
+      {(big ? [0, 1] : [0]).map((j) => (
+        <mesh key={`k${j}`} ref={(el) => void (shock.current[j] = el)} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.05, 0]} visible={false}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial map={rt} {...add} />
+        </mesh>
+      ))}
+      <mesh ref={column} position={[0, 2, 0.1]} visible={false}>
+        <cylinderGeometry args={[0.6, 0.8, 4, 28, 1, true]} />
+        <meshBasicMaterial map={columnTex()} side={THREE.DoubleSide} {...add} />
+      </mesh>
+      <sprite ref={halo} position={[0, BODY, -0.3]} visible={false}>
+        <spriteMaterial map={halTex} {...add} />
+      </sprite>
+      {motes.map((_, i) => (
+        <sprite key={`m${i}`} ref={(el) => void (moteRefs.current[i] = el)} visible={false}>
+          <spriteMaterial map={spark} {...add} />
+        </sprite>
+      ))}
+      <sprite ref={flash} position={[0, BODY, 0.7]} visible={false}>
+        <spriteMaterial map={spark} color="#ffffff" {...add} />
+      </sprite>
+      <sprite ref={ring} position={[0, BODY, 0.5]} visible={false}>
+        <spriteMaterial map={rt} {...add} />
+      </sprite>
+      {Array.from({ length: R }, (_, i) => (
+        <sprite key={`r${i}`} ref={(el) => void (rayRefs.current[i] = el)} visible={false}>
+          <spriteMaterial map={halTex} {...add} />
+        </sprite>
+      ))}
+      {stars.map((_, i) => (
+        <sprite key={`s${i}`} ref={(el) => void (starRefs.current[i] = el)} visible={false}>
+          <spriteMaterial map={spark} color="#ffe27a" {...add} />
         </sprite>
       ))}
     </group>

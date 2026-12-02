@@ -27,6 +27,8 @@ export interface CreatureProps {
   megaSprite?: boolean
   /** đang gồng năng lượng trước khi Mega: rung nhẹ và trắng dần */
   charging?: boolean
+  /** kiểu gồng: 'mega' rung và trắng dần; 'evo' (tiến hóa thường) thành bóng trắng, đập nhịp nhanh dần */
+  chargeKind?: 'mega' | 'evo'
   /** bỏ hoạt ảnh rơi xuống khi xuất hiện (đổi hình Mega ngay tại chỗ) */
   skipEnter?: boolean
   /** nhìn từ sau lưng (pet của người chơi trong trận; chỉ áp dụng cho ảnh 2D có bản sau lưng) */
@@ -129,7 +131,7 @@ function MegaAura() {
   )
 }
 
-export default function Creature({ id, position, dir, hurt, attacking, defeated, enterKey, spin, back, evolved, mega, megaSprite, charging, skipEnter }: CreatureProps) {
+export default function Creature({ id, position, dir, hurt, attacking, defeated, enterKey, spin, back, evolved, mega, megaSprite, charging, chargeKind = 'mega', skipEnter }: CreatureProps) {
   const model = use(loadCharacter(id, back))
 
   const inst = useMemo(() => {
@@ -307,6 +309,7 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
       s.evo += dt
       const k = clamp01(s.evo / 1.1)
       flash = Math.max(flash, 1 - k)
+      oy += 0.25 * (1 - k) * (1 - k) // hình mới hạ dần xuống bục (nối tiếp lúc gồng được nhấc lên)
       sx *= 1 + Math.sin(k * Math.PI) * 0.18
       sy *= 1 + Math.sin(k * Math.PI) * 0.18
       if (k >= 1) s.evo = -1
@@ -324,7 +327,17 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
     }
 
     // gồng năng lượng trước khi Mega: rung và trắng dần
-    if (charging) {
+    if (charging && chargeKind === 'evo') {
+      // tiến hóa thường: trắng thành bóng sáng, phình-co theo nhịp tim nhanh dần, hơi nhấc lên khỏi bục
+      s.charge += dt
+      const k = clamp01(s.charge / 1.5)
+      flash = Math.max(flash, Math.min(1.6, k * 2.2))
+      const beat = Math.sin(s.charge * s.charge * 9 + s.charge * 6)
+      const pulse = 1 + beat * 0.1 * k
+      sx *= pulse
+      sy *= 1 + beat * 0.13 * k
+      oy += k * k * 0.25
+    } else if (charging) {
       s.charge += dt
       const k = clamp01(s.charge / 1.2)
       flash = Math.max(flash, k * k * 1.1)
