@@ -5,6 +5,8 @@ import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js'
 import { bounceOut, clamp01, keyframes } from './easing'
 import { loadCharacter } from './loadCharacter'
 import { getFx } from './fxTextures'
+import { leafTex, ringTex, sparkTex } from './Fx3D'
+import { MEGA_STYLES, type MegaStyle } from '../game/pets'
 
 export interface CreatureProps {
   /** id model (trùng id pet / kẻ địch) */
@@ -94,6 +96,164 @@ function EvolveFx() {
   )
 }
 
+/* ===== Dáng Mega tự tạo (pet không có hình Mega riêng): đổi màu chọn lọc, viền sáng, hào quang theo hệ ===== */
+
+const RECOLOR_GLSL = /* glsl */ `
+uniform float uHue, uRange, uShift, uSat, uVal, uToneSat, uToneVal;
+vec3 mRgb2Hsv(vec3 c) {
+  vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
+  vec4 p = mix(vec4(c.bg, K.wz), vec4(c.gb, K.xy), step(c.b, c.g));
+  vec4 q = mix(vec4(p.xyw, c.r), vec4(c.r, p.yzx), step(p.x, c.r));
+  float d = q.x - min(q.w, q.y);
+  return vec3(abs(q.z + (q.w - q.y) / (6.0 * d + 1e-10)), d / (q.x + 1e-10), q.x);
+}
+vec3 mHsv2Rgb(vec3 c) {
+  vec3 p = abs(fract(c.xxx + vec3(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0);
+  return c.z * mix(vec3(1.0), clamp(p - 1.0, 0.0, 1.0), c.y);
+}
+// đổi màu trong không gian sRGB (gần với mắt nhìn), chỉ ở dải màu chọn; màu xám/tối gần như giữ nguyên
+vec3 megaRecolor(vec3 lin) {
+  vec3 h = mRgb2Hsv(pow(max(lin, 0.0), vec3(1.0 / 2.2)));
+  float d = abs(fract(h.x - uHue + 0.5) - 0.5);
+  float w = (1.0 - smoothstep(uRange, uRange + 0.04, d)) * smoothstep(0.34, 0.5, h.y) * smoothstep(0.08, 0.18, h.z);
+  h.x = fract(h.x + uShift * w);
+  h.y = clamp(h.y * mix(1.0, uSat, w) * uToneSat, 0.0, 1.0);
+  h.z = h.z * mix(1.0, uVal, w) * uToneVal;
+  return pow(mHsv2Rgb(h), vec3(2.2));
+}
+`
+
+/** Gắn shader đổi màu vào vật liệu sprite (cả màu nền lẫn phần tự phát sáng lấy từ cùng ảnh). */
+function applyRecolor(mat: THREE.MeshToonMaterial, st: MegaStyle) {
+  const u = {
+    uHue: { value: st.hue / 360 },
+    uRange: { value: st.range / 360 },
+    uShift: { value: st.shift / 360 },
+    uSat: { value: st.sat ?? 1 },
+    uVal: { value: st.val ?? 1 },
+    uToneSat: { value: st.tone?.sat ?? 1 },
+    uToneVal: { value: st.tone?.val ?? 1 },
+  }
+  mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u)
+    sh.fragmentShader = RECOLOR_GLSL + sh.fragmentShader
+      .replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+  vec4 sampledDiffuseColor = texture2D( map, vMapUv );
+  sampledDiffuseColor.rgb = megaRecolor( sampledDiffuseColor.rgb );
+  diffuseColor *= sampledDiffuseColor;
+#endif`,
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#ifdef USE_EMISSIVEMAP
+  vec4 emissiveColor = texture2D( emissiveMap, vEmissiveMapUv );
+  totalEmissiveRadiance *= megaRecolor( emissiveColor.rgb );
+#endif`,
+      )
+  }
+  mat.customProgramCacheKey = () => `mega-${st.hue}-${st.range}-${st.shift}`
+  mat.needsUpdate = true
+}
+
+/** Viền sáng: bản sao tấm sprite to hơn một chút, chỉ lấy hình dáng (alpha) và tô màu viền, cộng sáng phía sau. */
+function addRim(sprite: THREE.Mesh, color: string): THREE.MeshBasicMaterial[] {
+  const src = sprite.material as THREE.MeshToonMaterial
+  return [1.07, 1.15].map((sc) => {
+    // polygonOffset đẩy lớp sáng ra sau mặt phẳng sprite: phần chồng lên thân bị sprite che, chỉ còn viền lộ ra
+    const mat = new THREE.MeshBasicMaterial({ color, map: src.map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8 })
+    mat.onBeforeCompile = (sh) => {
+      sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', 'diffuseColor.a *= smoothstep( 0.05, 0.5, texture2D( map, vMapUv ).a );')
+    }
+    mat.customProgramCacheKey = () => 'mega-rim'
+    const rim = new THREE.Mesh(sprite.geometry, mat)
+    rim.scale.setScalar(sc)
+    rim.userData.noOutline = true // không tạo đường viền đen cho lớp sáng này
+    rim.frustumCulled = false
+    sprite.add(rim)
+    return mat
+  })
+}
+
+/** Hào quang theo phong cách: quầng màu viền phía sau + hạt riêng theo hệ (lửa bốc, lá xoay, bong bóng, sao lấp lánh). */
+function StyledMegaAura({ style }: { style: MegaStyle }) {
+  const halo = useRef<THREE.Sprite>(null)
+  const parts = useRef<(THREE.Sprite | null)[]>([])
+  const N = style.aura === 'spark' ? 12 : 16
+  const seeds = useMemo(() => Array.from({ length: N }, (_, i) => ({ a: (i / N) * Math.PI * 2, o: Math.random(), r: 0.6 + Math.random() * 0.45, sp: 0.6 + Math.random() * 0.5 })), [N])
+  const rim = useMemo(() => new THREE.Color(style.rim), [style])
+  const acc = useMemo(() => new THREE.Color(style.accent), [style])
+  const tex = style.aura === 'leaf' ? leafTex() : style.aura === 'bubble' ? ringTex() : sparkTex()
+  const haloTex = getFx('shine') ?? sparkTex()
+  useFrame((state) => {
+    const t = state.clock.elapsedTime
+    if (halo.current) {
+      const sc = 2.2 + Math.sin(t * 3) * 0.2
+      halo.current.scale.set(sc, sc, 1)
+      halo.current.material.rotation = t * 0.5
+      halo.current.material.opacity = 0.4 + Math.sin(t * 3) * 0.1
+    }
+    const c = new THREE.Color()
+    parts.current.forEach((sp, i) => {
+      if (!sp) return
+      const s = seeds[i]
+      const k = (t * s.sp * 0.55 + s.o) % 1
+      const fade = Math.min(1, k * 5) * (1 - k)
+      switch (style.aura) {
+        case 'flame': {
+          // lửa bốc sau lưng: thân che phần giữa, lửa lộ ra quanh viền và trên đầu (không phủ màu lên thân)
+          sp.position.set(Math.cos(s.a) * 0.8 * s.r * (1 - k * 0.5) + Math.sin(t * 6 + i) * 0.05, 0.1 + k * 2.1, -0.3 + Math.sin(s.a) * 0.1)
+          sp.scale.setScalar(0.42 * (1 - k * 0.7))
+          sp.material.color.copy(c.copy(acc).lerp(rim, Math.min(1, k * 1.6)))
+          sp.material.opacity = 0.95 * fade
+          break
+        }
+        case 'leaf': {
+          const ang = s.a + t * 1.1 * s.sp
+          const rad = 0.95 * s.r
+          sp.position.set(Math.cos(ang) * rad, 0.25 + k * 1.6, Math.sin(ang) * rad * 0.45 + 0.3)
+          sp.scale.setScalar(0.28)
+          sp.material.rotation = t * 3 + i
+          sp.material.color.copy(i % 2 ? rim : acc)
+          sp.material.opacity = Math.sin(k * Math.PI) * 0.95
+          break
+        }
+        case 'bubble': {
+          sp.position.set(Math.cos(s.a) * 0.75 * s.r + Math.sin(t * 2 + i) * 0.08, 0.05 + k * 2.1, Math.sin(s.a) * 0.25 + 0.35)
+          sp.scale.setScalar(0.16 + 0.14 * s.r)
+          sp.material.color.copy(acc)
+          sp.material.opacity = Math.sin(k * Math.PI) * 0.85
+          break
+        }
+        case 'spark': {
+          const ang = s.a + t * 0.9
+          const tw = Math.pow(0.5 + 0.5 * Math.sin(t * 7 + i * 1.7), 2)
+          sp.position.set(Math.cos(ang) * 0.95, 0.3 + (i % 5) * 0.36 + Math.sin(t * 2 + i) * 0.08, Math.sin(ang) * 0.4 + 0.3)
+          sp.scale.setScalar(0.12 + 0.22 * tw)
+          sp.material.rotation = t
+          sp.material.color.copy(i % 3 ? rim : acc)
+          sp.material.opacity = 0.3 + 0.7 * tw
+          break
+        }
+      }
+    })
+  })
+  const blend = style.aura === 'leaf' ? THREE.NormalBlending : THREE.AdditiveBlending
+  return (
+    <group>
+      <sprite ref={halo} position={[0, 0.85, -0.25]}>
+        <spriteMaterial map={haloTex} color={style.rim} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
+      </sprite>
+      {Array.from({ length: N }, (_, i) => (
+        <sprite key={i} ref={(el) => void (parts.current[i] = el)}>
+          <spriteMaterial map={tex} transparent depthWrite={false} blending={blend} />
+        </sprite>
+      ))}
+    </group>
+  )
+}
+
 /** Quầng sáng và tia lấp lánh quay quanh pet khi ở dạng Mega. */
 function MegaAura() {
   const halo = useRef<THREE.Sprite>(null)
@@ -133,6 +293,9 @@ function MegaAura() {
 
 export default function Creature({ id, position, dir, hurt, attacking, defeated, enterKey, spin, back, evolved, mega, megaSprite, charging, chargeKind = 'mega', skipEnter }: CreatureProps) {
   const model = use(loadCharacter(id, back))
+  // Mega mà không có hình riêng: dùng dáng Mega tự tạo nếu pet có khai báo
+  const style = mega && !megaSprite ? MEGA_STYLES[id] : undefined
+  const tint = useMemo(() => (style ? new THREE.Color(style.rim) : null), [style])
 
   const inst = useMemo(() => {
     const root = clone(model.holder) as THREE.Group
@@ -143,9 +306,18 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
         // mỗi bản có vật liệu riêng (màu loé riêng); mesh có thể dùng nhiều vật liệu
         const cloned = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map((m) => (m as THREE.MeshToonMaterial).clone())
         mesh.material = Array.isArray(mesh.material) ? cloned : cloned[0]
-        for (const mat of cloned) materials.push({ mat, base: mat.emissive.clone() })
+        for (const mat of cloned) {
+          if (style && mesh.userData.noOutline) applyRecolor(mat, style)
+          materials.push({ mat, base: mat.emissive.clone() })
+        }
       }
     })
+    const rimMaterials: THREE.MeshBasicMaterial[] = []
+    if (style && model.sprite) {
+      const sprites: THREE.Mesh[] = []
+      root.traverse((o) => void ((o as THREE.Mesh).isMesh && o.userData.noOutline && sprites.push(o as THREE.Mesh)))
+      for (const sp of sprites) rimMaterials.push(...addRim(sp, style.rim))
+    }
     // Viền: bản sao mesh có xương, lật mặt và đẩy đỉnh ra theo pháp tuyến → đường viền đậm như tranh vẽ
     const outlineMaterials: THREE.MeshBasicMaterial[] = []
     const skinned: THREE.Mesh[] = []
@@ -192,8 +364,8 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
       death: undefined as THREE.AnimationAction | undefined, // không có clip ngã: dùng chuyển động tự tạo
     }
     actions.idle?.play()
-    return { root, materials, outlineMaterials, mixer, actions }
-  }, [model])
+    return { root, materials, outlineMaterials, rimMaterials, mixer, actions }
+  }, [model, style])
 
   useEffect(
     () => () => {
@@ -347,9 +519,10 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
       sy *= pulse
     } else s.charge = 0
     // Mega: to hơn, tỏa sáng nhịp thở màu hồng tím
-    const glow = mega ? (0.16 + 0.1 * Math.sin(time * 4)) * (megaSprite ? 1 : 2.4) : 0
+    const glow = mega ? (0.16 + 0.1 * Math.sin(time * 4)) * (megaSprite ? 1 : style ? 0.25 : 2.4) : 0
     if (mega) {
-      const big = megaSprite ? 1 : 1.24 // không có hình Mega riêng: phình to hơn để thấy khác biệt
+      // không có hình Mega riêng: phình to hơn để thấy khác biệt (dáng tự tạo đã đổi màu nên chỉ to vừa phải)
+      const big = megaSprite ? 1 : style ? 1.12 : 1.24
       sx *= big
       sy *= big
     }
@@ -358,10 +531,14 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
     g.rotation.z = rz
     if (spin && !model.sprite) g.rotation.y = Math.sin(time * 0.9) * 0.75 // lắc qua lại, luôn thấy mặt
     for (const { mat, base } of inst.materials) {
-      mat.emissive.setRGB(base.r + flash + glow * 0.9, base.g + flash * 0.1 + glow * 0.3, base.b + flash * 0.1 + glow * 0.8)
+      if (tint) mat.emissive.setRGB(base.r + flash + glow * tint.r, base.g + flash * 0.1 + glow * tint.g, base.b + flash * 0.1 + glow * tint.b)
+      else mat.emissive.setRGB(base.r + flash + glow * 0.9, base.g + flash * 0.1 + glow * 0.3, base.b + flash * 0.1 + glow * 0.8)
       mat.transparent = alpha < 1
       mat.opacity = alpha
     }
+    inst.rimMaterials.forEach((m, i) => {
+      m.opacity = alpha * (i ? 0.35 + 0.15 * Math.sin(time * 3) : 0.75 + 0.2 * Math.sin(time * 4))
+    })
     for (const m of inst.outlineMaterials) {
       m.transparent = alpha < 1
       m.opacity = alpha
@@ -380,7 +557,7 @@ export default function Creature({ id, position, dir, hurt, attacking, defeated,
         <meshBasicMaterial color="#000" transparent opacity={0.42} depthWrite={false} />
       </mesh>
       {evolved && <EvolveFx />}
-      {mega && <MegaAura />}
+      {mega && (style ? <StyledMegaAura style={style} /> : <MegaAura />)}
       <group ref={rig}>
         {/* ảnh 2D vốn nhìn về bên trái: bên trái màn hình (dir = 1) lật lại để hai bên quay mặt vào nhau */}
         <group rotation={[0, model.sprite && dir === 1 ? Math.PI : 0, 0]}>

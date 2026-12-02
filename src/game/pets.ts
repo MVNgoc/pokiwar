@@ -107,3 +107,40 @@ export const PETS: Pet[] = STARTERS.flatMap((gen, gi) =>
  */
 export const MEGA_SPRITES = new Set(['venusaur', 'charizard', 'blastoise', 'sceptile', 'blaziken', 'swampert', 'meganium', 'feraligatr', 'emboar'])
 export const megaSpriteId = (formId: string): string | null => (MEGA_SPRITES.has(formId) ? `${formId}-mega` : null)
+
+/**
+ * Dáng Mega tự tạo cho dạng cuối không có hình Mega riêng: đổi màu chọn lọc một dải màu đặc trưng trên sprite,
+ * viền sáng và hào quang theo hệ. Góc màu tính bằng độ (0 đỏ, 120 lục, 240 lam).
+ */
+export interface MegaStyle {
+  /** dải màu được đổi: tâm và nửa bề rộng (độ) */
+  hue: number
+  range: number
+  /** độ xoay màu của dải đó (độ) */
+  shift: number
+  /** nhân độ bão hòa / độ sáng của dải được đổi */
+  sat?: number
+  val?: number
+  /** nhân độ bão hòa / độ sáng toàn ảnh (tông chung) */
+  tone?: { sat?: number; val?: number }
+  /** màu viền sáng và hào quang */
+  rim: string
+  /** màu phụ cho hạt hào quang */
+  accent: string
+  aura: 'flame' | 'leaf' | 'bubble' | 'spark'
+}
+export const MEGA_STYLES: Record<string, MegaStyle> = {
+  // lửa cam → lửa xanh lam tím
+  typhlosion: { hue: 15, range: 18, shift: 215, sat: 1.15, val: 1.1, tone: { val: 0.95 }, rim: '#6f7dff', accent: '#bfe3ff', aura: 'flame' },
+  // lửa và lông nâu đỏ → đỏ thẫm ánh tím
+  infernape: { hue: 20, range: 28, shift: -40, sat: 1.25, val: 0.95, tone: { sat: 1.1 }, rim: '#ff3d8a', accent: '#ffd36a', aura: 'flame' },
+  // cây xanh trên lưng → tán lá mùa thu vàng cam
+  torterra: { hue: 105, range: 45, shift: -75, sat: 1.15, val: 1.05, rim: '#ffb43a', accent: '#ff7a2a', aura: 'leaf' },
+  // thân lục → lục ngọc ánh xanh lơ
+  serperior: { hue: 100, range: 45, shift: 55, sat: 1.2, val: 1.05, rim: '#3dffd0', accent: '#d7ff7a', aura: 'leaf' },
+  // thân lam → chàm thẫm, vàng giữ nguyên nổi bật
+  empoleon: { hue: 215, range: 35, shift: 45, sat: 1.1, val: 0.8, rim: '#ffd34a', accent: '#ffffff', aura: 'spark' },
+  // thân lam → lam đêm, tông tối và sắc hơn
+  samurott: { hue: 210, range: 35, shift: 25, sat: 1.3, val: 0.75, tone: { sat: 1.1 }, rim: '#5fe0ff', accent: '#b8f4ff', aura: 'bubble' },
+}
+
