@@ -136,6 +136,15 @@ export interface ShopItem {
   sold?: boolean
 }
 
+export type ModeKind = 'classic' | 'daily' | 'bossrush'
+
+export interface RunMode {
+  kind: ModeKind
+  /** thử thách ngày: khoá ngày (YYYY-MM-DD) và luật đặc biệt của ngày */
+  day?: string
+  modifier?: string
+}
+
 export interface RunTally {
   /** id kẻ địch đã hạ (theo điểm dừng) */
   kills: string[]
@@ -168,6 +177,10 @@ export interface BattleState {
   /** bậc khó (0 = thường) và các vật phẩm chưa mở khoá (không xuất hiện trong chuyến đi) */
   asc: number
   locked: string[]
+  /** chế độ chơi của chuyến đi này */
+  mode: RunMode
+  /** seed: có thì phần thưởng, cửa hàng, sự kiện… cố định theo lựa chọn (thử thách ngày) */
+  seed?: number
   /** thống kê chuyến đi (sổ tay, thành tựu, Tinh Thạch) */
   tally: RunTally
   /** sự kiện đang gặp và kết quả sau khi chọn */

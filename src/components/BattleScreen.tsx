@@ -1,11 +1,12 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { canMega, canUseSkill, nextEvolveXp, skillInfo, stageRule, turnTime } from '../game/combat'
-import { BALANCE, ELEMENT_INFO } from '../game/constants'
+import { BALANCE, BOSSES, ELEMENT_INFO } from '../game/constants'
 import { relicOf } from '../game/relics'
 import { NODE_INFO, RULE_INFO, ruleText } from '../game/run'
 import { Coins, EventPanel, MapView, ShopPanel, TreasurePanel } from './RunScreens'
 import { Shards } from './MetaPanels'
-import { ACHIEVEMENTS, type RunEnd } from '../game/meta'
+import { ACHIEVEMENTS, bossKills, dailyStreak, type RunEnd } from '../game/meta'
+import { DAILY_MODIFIERS } from '../game/modes'
 import type { PetRecord } from '../game/storage'
 import type { BattleState, Side } from '../game/types'
 import type { Cast, FloatText } from '../hooks/useGame'
@@ -267,6 +268,30 @@ function RewardCards({ offer, relics, onReward }: { offer: string[]; relics: str
   )
 }
 
+/** Kỷ lục riêng của thử thách ngày / Boss Rush trên bảng kết thúc */
+function ModeRecord({ battle, runEnd }: { battle: BattleState; runEnd: RunEnd }) {
+  const m = runEnd.meta
+  if (battle.mode.kind === 'bossrush') {
+    return (
+      <div className="text-xs text-dim">
+        <Icon name="crown" size={13} className="text-foil-1" /> Hạ <b className="font-num text-white">{bossKills(battle)}/{BOSSES.length}</b> Boss · Kỷ lục {m.bossrush.best}/{BOSSES.length} · Thắng {m.bossrush.wins} lần
+      </div>
+    )
+  }
+  const mod = DAILY_MODIFIERS.find((d) => d.id === battle.mode.modifier)
+  return (
+    <div className="flex flex-col items-center gap-0.5 text-xs text-dim">
+      <div>
+        {mod && <Icon name={mod.icon} size={13} className="text-cyan" />} Thử thách ngày {battle.mode.day?.split('-').reverse().join('/')} · Kỷ lục hôm nay <b className="font-num text-white">{m.daily.best}</b>
+      </div>
+      <div>
+        <Icon name="flame" size={13} className={m.daily.streak ? 'text-[#ff9a4a]' : ''} /> Chuỗi thắng {dailyStreak(m, battle.mode.day ?? '')} ngày · Lần chơi thứ {m.daily.attempts}
+      </div>
+      {m.daily.attempts > 1 && <div className="text-[11px]">Chơi lại trong ngày không nhận Tinh Thạch.</div>}
+    </div>
+  )
+}
+
 export default function BattleScreen({ battle, floats, hitFlash, shaking, attacker, cast, megaFx, best, newBest, busy, onSkill, onMega, onReward, onRest, onNode, onBuy, onTreasure, onEvent, onLeave, runEnd, onRestart, onChangePet, onHelp, onHome, muted, onToggleMute }: Props) {
   const { player, enemy, stage, score, status } = battle
   const ready = canUseSkill(battle) && !busy
@@ -279,6 +304,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
   const playing = status === 'playing'
   const rule = playing ? stageRule(battle) : undefined
   const bossFight = here?.kind === 'boss'
+  const dailyMod = battle.mode.kind === 'daily' ? DAILY_MODIFIERS.find((d) => d.id === battle.mode.modifier) : undefined
   const [mapOpen, setMapOpen] = useState(false)
   const { ailments } = battle
   const [relicInfo, setRelicInfo] = useState<string | null>(null)
@@ -323,11 +349,26 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
                 · <Icon name="peak" size={13} /> <b className="font-num">{battle.asc}</b>
               </span>
             )}
+            {dailyMod && (
+              <span className="ml-1 text-cyan" title={`Thử thách ngày: ${dailyMod.name}`}>
+                · <Icon name={dailyMod.icon} size={13} /> <span className="hidden sm:inline">{dailyMod.name}</span>
+              </span>
+            )}
+            {battle.mode.kind === 'bossrush' && (
+              <span className="ml-1 text-cyan" title="Boss Rush">
+                · <Icon name="crown" size={13} /> <b className="font-num">{bossKills(battle)}/{BOSSES.length}</b>
+              </span>
+            )}
           </span>
         </span>
         <span className="tag bg-night/75 px-2.5 py-0.5 lg:text-sm">
           <span>
-            <Coins n={battle.coins} /> <span className="text-dim">· Điểm</span> <b className="font-num text-foil-1">{score}</b> <span className="hidden text-dim sm:inline">· Kỷ lục</span> <b className="hidden font-num sm:inline">{Math.max(best.bestScore, score)}</b>
+            <Coins n={battle.coins} /> <span className="text-dim">· Điểm</span> <b className="font-num text-foil-1">{score}</b> {battle.mode.kind === 'classic' && (
+              <>
+                {' '}
+                <span className="hidden text-dim sm:inline">· Kỷ lục</span> <b className="hidden font-num sm:inline">{Math.max(best.bestScore, score)}</b>
+              </>
+            )}
           </span>
         </span>
       </div>
@@ -559,6 +600,9 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
                 )}</div>
               <div className="text-sm text-dim">{status === 'won' ? `${player.name} đã hạ gục Boss!` : `Dừng chân ở màn ${stage}/${total}`}</div>
               <div className="font-num text-4xl font-bold text-white">{score}<span className="ml-1 text-sm text-dim">điểm</span></div>
+              {battle.mode.kind !== 'classic' && runEnd ? (
+                <ModeRecord battle={battle} runEnd={runEnd} />
+              ) : (
               <div className="text-xs text-dim">
                 {newBest ? (
                   <>
@@ -568,6 +612,7 @@ export default function BattleScreen({ battle, floats, hitFlash, shaking, attack
                   `Kỷ lục: ${best.bestScore}`
                 )} · Thắng: {best.wins} lần
               </div>
+              )}
               {runEnd && (
                 <div className="flex w-full flex-col items-center gap-1.5 rounded-lg bg-black/30 px-3 py-2 ring-1 ring-cyan/30">
                   <div className="flex items-center gap-1.5 text-sm">

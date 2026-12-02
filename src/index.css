@@ -85,7 +85,8 @@ body { font-family: var(--font-sans); color: #eef0ff; }
 .holo-shine {
   position: absolute; inset: 0; border-radius: inherit; pointer-events: none; mix-blend-mode: color-dodge; opacity: .5;
   background:
-    linear-gradient(115deg, transparent 25%, hsla(190, 100%, 70%, .5) calc(var(--mx) - 12%), hsla(300, 100%, 72%, .55) var(--mx), hsla(55, 100%, 70%, .5) calc(var(--mx) + 12%), transparent 75%),
+    /* --gp: vị trí con trỏ chiếu lên trục chéo 115° (tính trong HoloCard); không có thì chạy theo --mx (ánh tự chạy) */
+    linear-gradient(115deg, transparent calc(var(--gp, var(--mx)) - 28%), hsla(190, 100%, 70%, .5) calc(var(--gp, var(--mx)) - 12%), hsla(300, 100%, 72%, .55) var(--gp, var(--mx)), hsla(55, 100%, 70%, .5) calc(var(--gp, var(--mx)) + 12%), transparent calc(var(--gp, var(--mx)) + 28%)),
     radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .4), transparent 45%);
 }
 .holo.idle .holo-shine { animation: holo-idle 5s ease-in-out infinite alternate; }

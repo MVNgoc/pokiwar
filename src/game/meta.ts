@@ -4,6 +4,7 @@
  */
 import type { IconName } from '../components/Icon'
 import { BOSSES, ENEMIES } from './constants'
+import { prevDay } from './rng'
 import type { BattleState, Element, Pet } from './types'
 
 export interface DexEntry {
@@ -23,6 +24,10 @@ export interface MetaState {
   dex: Record<string, DexEntry>
   achievements: string[]
   stats: { runs: number; wins: number; kills: number; winElements: Element[] }
+  /** thử thách ngày: ngày gần nhất đã chơi, điểm cao nhất và số lần chơi trong ngày đó, chuỗi ngày thắng liên tiếp */
+  daily: { day: string; best: number; attempts: number; won: boolean; streak: number; lastWin: string }
+  /** Boss Rush: số Boss hạ được nhiều nhất trong một lần, số lần thắng */
+  bossrush: { best: number; wins: number }
 }
 
 export const EMPTY_META: MetaState = {
@@ -33,6 +38,8 @@ export const EMPTY_META: MetaState = {
   dex: {},
   achievements: [],
   stats: { runs: 0, wins: 0, kills: 0, winElements: [] },
+  daily: { day: '', best: 0, attempts: 0, won: false, streak: 0, lastWin: '' },
+  bossrush: { best: 0, wins: 0 },
 }
 
 export const MAX_ASCENSION = 5
@@ -79,6 +86,10 @@ export interface RunSetup {
   hpPct: number
   /** bắt đầu với một vật phẩm ngẫu nhiên */
   startRelic: boolean
+  /** vật phẩm cho sẵn lúc bắt đầu (luật thử thách ngày) */
+  relics?: string[]
+  /** bắt đầu ở dạng tiến hóa này (Boss Rush: dạng cuối) */
+  startForm?: number
 }
 
 export const NO_SETUP: RunSetup = { asc: 0, locked: [], coins: 0, hpPct: 0, startRelic: false }
@@ -125,6 +136,12 @@ export interface Achievement {
 }
 
 export const DEX_IDS = [...ENEMIES, ...BOSSES].map((e) => e.id)
+const BOSS_IDS = new Set(BOSSES.map((b) => b.id))
+/** số Boss đã hạ trong chuyến đi */
+export const bossKills = (run: BattleState) => run.tally.kills.filter((id) => BOSS_IDS.has(id)).length
+
+/** Chuỗi ngày thắng thử thách còn hiệu lực tính tới ngày `today` (đứt nếu bỏ lỡ một ngày) */
+export const dailyStreak = (m: MetaState, today: string) => (m.daily.lastWin === today || m.daily.lastWin === prevDay(today) ? m.daily.streak : 0)
 
 export const ACHIEVEMENTS: Achievement[] = [
   { id: 'first-win', name: 'Khải Hoàn', desc: 'Thắng chuyến đi đầu tiên', icon: 'trophy', reward: 30, check: (_, __, won) => won },
@@ -137,12 +154,16 @@ export const ACHIEVEMENTS: Achievement[] = [
   { id: 'asc3', name: 'Leo Đỉnh', desc: 'Thắng ở bậc khó 3', icon: 'peak', reward: 60, check: (_, r, won) => won && r.asc >= 3 },
   { id: 'asc5', name: 'Huyền Thoại', desc: 'Thắng ở bậc khó 5', icon: 'crown', reward: 120, check: (_, r, won) => won && r.asc >= 5 },
   { id: 'dex', name: 'Nhà Sưu Tầm', desc: 'Gặp mọi kẻ địch trong sổ tay', icon: 'book', reward: 60, check: (m) => DEX_IDS.every((id) => (m.dex[id]?.seen ?? 0) > 0) },
+  { id: 'daily', name: 'Người Của Ngày', desc: 'Thắng một thử thách ngày', icon: 'timer', reward: 40, check: (_, r, won) => won && r.mode.kind === 'daily' },
+  { id: 'streak3', name: 'Bền Bỉ', desc: 'Thắng thử thách ngày 3 ngày liên tiếp', icon: 'flame', reward: 60, check: (m) => m.daily.streak >= 3 },
+  { id: 'bossrush', name: 'Sát Thủ Boss', desc: 'Thắng Boss Rush', icon: 'crown', reward: 80, check: (_, r, won) => won && r.mode.kind === 'bossrush' },
   { id: 'elements', name: 'Ngũ Hành Hợp Nhất', desc: 'Thắng với pet của cả 5 hệ', icon: 'swirl', reward: 80, check: (m) => m.stats.winElements.length >= 5 },
 ]
 
 /** Tinh Thạch nhận khi kết thúc chuyến đi: theo tầng đã qua, kẻ địch đã hạ, chiến thắng; bậc khó nhân thêm */
 export function shardReward(run: BattleState, won: boolean): number {
-  const base = (run.stage - 1) * 2 + run.tally.kills.length + run.tally.elites * 3 + (won ? 25 : 0)
+  const bosses = bossKills(run)
+  const base = (run.stage - 1) * 2 + run.tally.kills.length + run.tally.elites * 3 + bosses * 5 + (won ? 25 : 0)
   return Math.round(base * (1 + 0.2 * run.asc))
 }
 
@@ -179,10 +200,24 @@ export function finishRun(m: MetaState, run: BattleState, won: boolean): RunEnd 
       winElements: won && !m.stats.winElements.includes(el) ? [...m.stats.winElements, el] : m.stats.winElements,
     },
   }
-  let gained = shardReward(run, won)
+  // thử thách ngày: ghi điểm trong ngày, chuỗi ngày thắng; chỉ lần chơi đầu tiên trong ngày được Tinh Thạch
+  let firstDaily = true
+  if (run.mode.kind === 'daily' && run.mode.day) {
+    const day = run.mode.day
+    const d = m.daily.day === day ? m.daily : { ...m.daily, day, best: 0, attempts: 0, won: false }
+    firstDaily = d.attempts === 0
+    const newWin = won && !d.won
+    const streak = newWin ? (m.daily.lastWin === prevDay(day) ? m.daily.streak + 1 : 1) : m.daily.streak
+    meta = { ...meta, daily: { day, best: Math.max(d.best, run.score), attempts: d.attempts + 1, won: d.won || won, streak, lastWin: newWin ? day : m.daily.lastWin } }
+  }
+  if (run.mode.kind === 'bossrush') {
+    const beaten = bossKills(run)
+    meta = { ...meta, bossrush: { best: Math.max(m.bossrush.best, beaten), wins: m.bossrush.wins + (won ? 1 : 0) } }
+  }
+  let gained = firstDaily ? shardReward(run, won) : 0
   const achieved = ACHIEVEMENTS.filter((a) => !m.achievements.includes(a.id) && a.check(meta, run, won))
   gained += achieved.reduce((n, a) => n + a.reward, 0)
-  const ascUnlocked = won && run.asc >= m.ascension && m.ascension < MAX_ASCENSION ? m.ascension + 1 : undefined
+  const ascUnlocked = won && run.mode.kind !== 'daily' && run.asc >= m.ascension && m.ascension < MAX_ASCENSION ? m.ascension + 1 : undefined
   meta = { ...meta, shards: m.shards + gained, achievements: [...m.achievements, ...achieved.map((a) => a.id)], ascension: ascUnlocked ?? m.ascension }
   return { meta, gained, achieved: achieved.map((a) => a.id), ascUnlocked }
 }
@@ -202,7 +237,7 @@ const defaultStore = (): Store | null => {
 export function loadMeta(store: Store | null = defaultStore()): MetaState {
   try {
     const raw = JSON.parse(store?.getItem(KEY) ?? '{}') ?? {}
-    return { ...EMPTY_META, ...raw, stats: { ...EMPTY_META.stats, ...raw.stats } }
+    return { ...EMPTY_META, ...raw, stats: { ...EMPTY_META.stats, ...raw.stats }, daily: { ...EMPTY_META.daily, ...raw.daily }, bossrush: { ...EMPTY_META.bossrush, ...raw.bossrush } }
   } catch {
     return EMPTY_META
   }

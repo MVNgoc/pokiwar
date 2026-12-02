@@ -8,6 +8,10 @@
  */
 import { chooseEnemyMove } from '../src/game/ai'
 import { applyHazard, applyResolution, clearObstacles, collapse, createBoard, hasObstacles, hasPossibleMove, listMoves, placeSpecials, resolveMatches, ruleHazard, swapTiles } from '../src/game/board'
+import { createRun } from '../src/game/modes'
+import { EMPTY_META } from '../src/game/meta'
+import { dayKey } from '../src/game/rng'
+import type { ModeKind } from '../src/game/types'
 import { activateMega, applyGems, boardOpts, buyItem, canMega, stageRule, canEnemyCast, canUseSkill, chargeWindup, chooseEvent, chooseNode, chooseRest, createBattle, enemyCastSkill, enemyUpkeep, leaveNode, nextOptions, openTreasure, passTurn, pickReward, startBombs, toReward, useSkill } from '../src/game/combat'
 import { eventOf } from '../src/game/events'
 import { BALANCE } from '../src/game/constants'
@@ -59,7 +63,7 @@ function chooseOffer(battle: BattleState, smart: boolean): string {
 
 function runGame(petIndex: number, skill: Skill) {
   let board = createBoard()
-  let battle = createBattle(PETS[petIndex])
+  let battle = MODE === 'classic' ? createBattle(PETS[petIndex]) : createRun(PETS[petIndex], MODE, EMPTY_META, 0, DAY)
   let turns = 0
   const smart = skill !== 'random'
   let stageSeen = 0
@@ -140,8 +144,11 @@ const SKILLS = (process.env.SKILLS ?? 'smart,greedy,random').split(',') as Skill
 const N = Number(process.argv[2] ?? 200)
 /** Chỉ mô phỏng pet một hệ: ONLY=thuy npx tsx scripts/sim.ts 30 */
 const ONLY = process.env.ONLY
+/** Chế độ: MODE=bossrush npx tsx scripts/sim.ts 30 (daily dùng DAY=YYYY-MM-DD, mặc định hôm nay) */
+const MODE = (process.env.MODE ?? 'classic') as ModeKind
+const DAY = process.env.DAY ?? dayKey()
 
-console.log(`Mô phỏng ${N} ván/pet, bản đồ rẽ nhánh 9-11 tầng, theo lượt\n`)
+console.log(`Mô phỏng ${N} ván/pet, chế độ ${MODE}, theo lượt\n`)
 for (const skill of SKILLS) {
   console.log(`== Bot ${{ smart: 'thông minh (chấm điểm theo hiệu ứng, như người chơi giỏi)', greedy: 'khá (chọn nước ăn nhiều ngọc nhất)', random: 'ngẫu nhiên (nước hợp lệ bất kỳ)' }[skill]} ==`)
   let totalWin = 0

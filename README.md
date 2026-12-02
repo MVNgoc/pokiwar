@@ -29,7 +29,11 @@ Yêu cầu Node.js 18+.
   - Nâng cấp vĩnh viễn: Túi Khởi Hành (bắt đầu với 20/40/60 xu), Thể Lực (máu tối đa +5/10/15%), Bùa Khởi Đầu (bắt đầu với 1 vật phẩm ngẫu nhiên).
   - Mở khoá: pet Thế hệ 3/4/5 (60/90/120; pet đã từng chơi trước đây giữ nguyên) và vật phẩm cơ chế Thùng Thuốc Nổ, Giáp Gai, Lõi Sấm (chưa mở thì không xuất hiện trong chuyến đi).
   - **Bậc khó 1-5** (cộng dồn): kẻ địch +10% máu, +10% sức mạnh, hồi máu sau trận giảm một nửa, nhiều Tinh anh hơn và cửa hàng đắt hơn 25%, Boss +25%. Thắng ở bậc cao nhất đang mở thì mở bậc kế tiếp.
-  - **Sổ tay** ghi kẻ địch đã gặp/đã hạ (chưa gặp chỉ hiện bóng đen); 11 **thành tựu** thưởng thêm Tinh Thạch.
+  - **Sổ tay** ghi kẻ địch đã gặp/đã hạ (chưa gặp chỉ hiện bóng đen); 14 **thành tựu** thưởng thêm Tinh Thạch.
+- **Chế độ chơi** (`src/game/modes.ts`, chọn trên màn chọn pet):
+  - **Cổ điển:** bản đồ ngẫu nhiên, tự chọn pet, có nâng cấp và bậc khó.
+  - **Thử thách ngày:** cả ngày dùng chung một pet, một bản đồ và một **luật của ngày** (mọi trận cộng hưởng một hệ, ngọc đóng băng sẵn, đồng hồ 7 giây, bắt đầu với 150 xu, bắt đầu với 2 vật phẩm cơ chế, hoặc đấu trường nhiều Tinh anh kèm hồi máu sau trận). Mọi thứ sinh từ seed của ngày (`dailyInfo`, `src/game/rng.ts`), nên cùng lựa chọn sẽ gặp cùng phần thưởng, cửa hàng và sự kiện. Không áp nâng cấp và bậc khó. Chỉ lần chơi đầu trong ngày được nhận Tinh Thạch; game lưu điểm cao nhất của ngày và **chuỗi ngày thắng** liên tiếp.
+  - **Boss Rush:** 4 Boss liên tiếp theo thứ tự ngẫu nhiên, mạnh dần; pet bắt đầu ở dạng tiến hoá cuối, đầy máu, kèm 3 vật phẩm thường ngẫu nhiên (`BOSS_RUSH_LEVELS`, `BOSS_RUSH_RELICS`). Giữa hai Boss được chọn điểm nghỉ hoặc cửa hàng. Nâng cấp và bậc khó vẫn áp dụng; mỗi Boss hạ được cho thêm 5 Tinh Thạch. Lưu kỷ lục số Boss hạ được.
 - **Xu:** thắng trận thường được khoảng 14-26 xu, Tinh anh 32-44 xu (tăng theo tầng). Tiêu ở **cửa hàng** (3 vật phẩm, trong đó có 1 vật phẩm cơ chế, cùng bình hồi máu và sách kinh nghiệm) hoặc trong sự kiện. Giá và lượng xu ở `BALANCE` (`coin*`, `price*`).
 - **Sự kiện:** 7 sự kiện (`src/game/events.ts`), mỗi cái 2 lựa chọn: hồi máu đổi lấy XP, mất máu đổi lấy vật phẩm, đặt cược xu, nhận lời thách đấu một trận Tinh anh… Lựa chọn rủi ro có biểu tượng ⚠️.
 - **Rương báu:** nhận 25-45 xu và chọn 1 trong 3 vật phẩm (luôn có một vật phẩm cơ chế nếu còn).
@@ -134,6 +138,7 @@ Mô phỏng chạy theo lượt: bot đóng vai người chơi, kẻ địch dù
 - Thêm pet, cấp độ và tiến hóa pet
 - Tối ưu cho điện thoại yếu (giảm chất lượng, model GLB nén)
 - Gợi ý nước đi
+- Bắt kẻ địch, đội 2-3 pet đổi qua lại, kỹ năng thứ hai khi tiến hoá
 
 ## Model cá nhân (tùy chọn)
 Đặt file `.glb` vào `public/local-assets/<id>.glb` (xem `public/local-assets/README.md` để biết danh sách id). Game dùng file đó nếu có, không thì dùng model CC0 trong `public/models`. Thư mục này nằm trong `.gitignore`, không đưa lên git.

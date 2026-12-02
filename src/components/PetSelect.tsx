@@ -1,12 +1,12 @@
-import { Suspense, useEffect, useState } from 'react'
+import { Suspense, useEffect, useMemo, useState } from 'react'
 import { Canvas } from '@react-three/fiber'
 import Backdrop from './Backdrop'
 import ElementDot from './ElementDot'
 import HelpPanel, { HelpButton } from './HelpPanel'
 import { HoloCard } from './Holo'
-import { BALANCE, COUNTER, ELEMENT_INFO, ELEMENTS } from '../game/constants'
+import { BALANCE, BOSSES, COUNTER, ELEMENT_INFO, ELEMENTS } from '../game/constants'
 import { GENERATIONS, PETS } from '../game/pets'
-import type { Element, Pet } from '../game/types'
+import type { Element, ModeKind, Pet } from '../game/types'
 import Creature from '../three/Creature'
 import { CharacterLights, Platform } from '../three/SceneLights'
 import { GEM_COLOR } from '../three/gems'
@@ -14,7 +14,9 @@ import { loadCharacter } from '../three/loadCharacter'
 import { bgUrl, THEMES } from '../three/themes'
 import Icon from './Icon'
 import { AchievementPanel, AscensionPicker, CampPanel, DexPanel, Shards } from './MetaPanels'
-import { GEN_COST, buyUnlock, loadMeta, petUnlocked, saveMeta, type MetaState } from '../game/meta'
+import { GEN_COST, buyUnlock, dailyStreak, loadMeta, petUnlocked, saveMeta, type MetaState } from '../game/meta'
+import { MODE_INFO, dailyInfo } from '../game/modes'
+import { dayKey } from '../game/rng'
 import { loadRecord } from '../game/storage'
 
 /** Hệ khắc chế hệ `el` (hệ mà `el` bị khắc) */
@@ -68,8 +70,54 @@ const playedBefore = (pet: Pet) => {
   return r.bestScore > 0 || r.wins > 0
 }
 
-export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: Pet, asc: number) => void; asc?: number }) {
-  const [sel, setSel] = useState<Pet>(PETS[0])
+/** Thông tin chế độ đang chọn: luật của ngày và kỷ lục (thử thách ngày), kỷ lục Boss Rush */
+function ModeInfo({ mode, meta, daily, pet }: { mode: ModeKind; meta: MetaState; daily: ReturnType<typeof dailyInfo>; pet: Pet }) {
+  if (mode === 'classic') return null
+  if (mode === 'bossrush') {
+    return (
+      <div className="panel shrink-0 px-3 py-2 text-xs">
+        <div className="hidden text-white/85 lg:block">{MODE_INFO.bossrush.desc}</div>
+        <div className="flex lg:mt-1 items-center gap-1.5 text-dim">
+          <span className="lg:hidden">
+            Ra trận: <b className="text-white">{pet.forms[pet.forms.length - 1].name}</b> ·
+          </span>
+          <Icon name="crown" size={13} className="text-foil-1" /> Kỷ lục <b className="font-num text-white">{meta.bossrush.best}/{BOSSES.length}</b> Boss · Thắng <b className="font-num text-white">{meta.bossrush.wins}</b> lần
+        </div>
+      </div>
+    )
+  }
+  const today = meta.daily.day === daily.day ? meta.daily : null
+  const streak = dailyStreak(meta, daily.day)
+  return (
+    <div className="panel shrink-0 px-3 py-2 text-xs">
+      <div className="flex items-center gap-1.5">
+        <Icon name={daily.modifier.icon} size={16} className="text-foil-1" />
+        <b className="font-display text-[13px] text-foil-1">{daily.modifier.name}</b>
+        <span className="ml-auto font-num text-[11px] text-dim">{daily.day.split('-').reverse().join('/')}</span>
+      </div>
+      <div className="mt-0.5 text-white/85">{daily.desc}</div>
+      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-dim">
+        <span>
+          Hôm nay: <b className="font-num text-white">{today?.best ?? 0}</b> điểm{today?.won && <Icon name="check" size={12} className="ml-0.5 text-emerald-400" />}
+        </span>
+        <span>
+          <Icon name="flame" size={12} className={streak ? 'text-[#ff9a4a]' : ''} /> Chuỗi <b className="font-num text-white">{streak}</b> ngày
+        </span>
+      </div>
+      <div className="mt-0.5 hidden text-[11px] text-dim lg:block">{today?.attempts ? `Đã chơi ${today.attempts} lần. Chơi lại để lập kỷ lục, nhưng không nhận thêm Tinh Thạch.` : 'Không dùng nâng cấp và bậc khó. Lần chơi đầu tiên được nhận Tinh Thạch.'}</div>
+    </div>
+  )
+}
+
+export default function PetSelect({ onPick, asc: initAsc = 0, mode: initMode = 'classic' }: { onPick: (pet: Pet, asc: number, mode: ModeKind) => void; asc?: number; mode?: ModeKind }) {
+  const daily = useMemo(() => dailyInfo(dayKey()), [])
+  const [mode, setMode] = useState<ModeKind>(initMode)
+  const [sel, setSel] = useState<Pet>(() => (initMode === 'daily' ? daily.pet : PETS[0]))
+  const isDaily = mode === 'daily'
+  const pickMode = (m: ModeKind) => {
+    setMode(m)
+    if (m === 'daily') setSel(daily.pet)
+  }
   const [help, setHelp] = useState(false)
   const [meta, setMetaState] = useState<MetaState>(loadMeta)
   const setMeta = (m: MetaState) => {
@@ -79,7 +127,7 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
   const [asc, setAsc] = useState(() => Math.min(initAsc, meta.ascension))
   const [panel, setPanel] = useState<'camp' | 'dex' | 'ach' | null>(null)
   const unlocked = (p: Pet) => petUnlocked(meta, p, playedBefore(p))
-  const selLocked = !unlocked(sel)
+  const selLocked = !isDaily && !unlocked(sel) // thử thách ngày: pet của ngày luôn chơi được
   const genCost = GEN_COST[sel.gen] ?? 0
   const gen = sel.gen
   const inGen = PETS.filter((p) => p.gen === gen)
@@ -117,9 +165,9 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
         ))}
       </div>
 
-      <div className="flex min-h-0 flex-1 flex-col items-center gap-3 lg:flex-none lg:flex-row lg:items-stretch lg:justify-center lg:gap-10">
+      <div className="flex min-h-0 flex-1 flex-col items-center gap-3 lg:flex-initial lg:flex-row lg:items-stretch lg:justify-center lg:gap-10">
       {/* lá bài của pet đang chọn: cảnh 3D nằm trong khung tranh */}
-      <HoloCard key={sel.id} el={sel.element} className="aspect-[63/88] h-[44dvh] min-h-[240px] shrink-0 lg:h-[min(74dvh,660px)]" innerClassName="flex flex-col gap-1 p-2 lg:gap-2 lg:p-3.5">
+      <HoloCard key={sel.id} el={sel.element} className={`aspect-[63/88] min-h-[220px] shrink-0 lg:h-[min(74dvh,660px)] ${mode === 'classic' ? 'h-[44dvh]' : 'h-[36dvh]'}`} innerClassName="flex flex-col gap-1 p-2 lg:gap-2 lg:p-3.5">
         {/* đầu thẻ: giai đoạn + tên bên trái, HP + icon hệ góc trên bên phải */}
         <div data-el={sel.element} className="flex items-end gap-1.5 lg:gap-2">
           <div className="flex min-w-0 flex-col">
@@ -205,8 +253,25 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
         </div>
       </HoloCard>
 
-      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 lg:w-[440px] lg:flex-none">
-      <div className="flex shrink-0 justify-center gap-1 lg:gap-1.5">
+      <div className="flex min-h-0 w-full flex-1 flex-col gap-3 overflow-y-auto lg:w-[440px] lg:flex-none lg:pr-1">
+      {/* chế độ chơi */}
+      <div className="flex shrink-0 justify-center gap-1.5" role="tablist">
+        {(['classic', 'daily', 'bossrush'] as const).map((m) => (
+          <button
+            key={m}
+            type="button"
+            role="tab"
+            aria-selected={m === mode}
+            onClick={() => pickMode(m)}
+            title={MODE_INFO[m].desc}
+            className={`btn-ghost flex flex-1 items-center whitespace-nowrap justify-center gap-1.5 px-2 py-1.5 text-xs lg:text-sm ${m === mode ? '!border-foil-1 text-white shadow-[0_0_12px_var(--color-foil-2)]' : 'text-dim'}`}
+          >
+            <Icon name={MODE_INFO[m].icon} size={15} className={m === mode ? 'text-foil-1' : ''} /> {MODE_INFO[m].short}
+          </button>
+        ))}
+      </div>
+      <ModeInfo mode={mode} meta={meta} daily={daily} pet={sel} />
+      <div className={`shrink-0 justify-center gap-1 lg:gap-1.5 ${isDaily ? 'hidden' : 'flex'}`}>
         {GENERATIONS.map((g) => (
           <button
             key={g}
@@ -219,7 +284,7 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
       </div>
 
       {/* chọn pokemon: lá bài nhỏ */}
-      <div className="flex shrink-0 justify-center gap-3">
+      <div className={`shrink-0 justify-center gap-3 ${isDaily ? 'hidden' : 'flex'}`}>
         {inGen.map((pet) => (
           <button
             key={pet.id}
@@ -242,7 +307,7 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
       </div>
 
       {/* thông tin và chỉ số của pokemon đang chọn */}
-      <div className="panel flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+      <div className="panel flex min-h-24 flex-1 flex-col gap-3 overflow-y-auto p-4">
         <div className="text-xs text-dim">{sel.desc}</div>
         <div className="space-y-2">
           {statsOf(sel).map((st) => (
@@ -257,7 +322,7 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
         </div>
       </div>
 
-      <AscensionPicker meta={meta} value={asc} onChange={setAsc} />
+      {!isDaily && <AscensionPicker meta={meta} value={asc} onChange={setAsc} />}
       {selLocked ? (
         <button
           onClick={() => setMeta(buyUnlock(meta, `gen${sel.gen}`, genCost))}
@@ -268,8 +333,8 @@ export default function PetSelect({ onPick, asc: initAsc = 0 }: { onPick: (pet: 
           <span className="inline-flex items-center gap-1 font-num"><Icon name="gem" size={17} /> {genCost}</span>
         </button>
       ) : (
-        <button onClick={() => onPick(sel, asc)} className="btn-foil shrink-0 py-3.5 text-lg lg:py-4 lg:text-xl">
-          Chơi với {sel.name}
+        <button onClick={() => onPick(sel, isDaily ? 0 : asc, mode)} className="btn-foil shrink-0 py-3.5 text-lg lg:py-4 lg:text-xl">
+          {isDaily ? `Thử thách ngày với ${sel.name}` : mode === 'bossrush' ? `Boss Rush với ${sel.name}` : `Chơi với ${sel.name}`}
         </button>
       )}
       {selLocked && meta.shards < genCost && <div className="-mt-2 shrink-0 text-center text-[11px] text-dim">Còn thiếu {genCost - meta.shards} Tinh Thạch. Kết thúc chuyến đi để nhận thêm.</div>}
