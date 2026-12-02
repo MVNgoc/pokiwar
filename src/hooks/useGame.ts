@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { chooseEnemyMove, type Move } from '../game/ai'
-import { applyHazard, applyResolution, areAdjacent, clearObstacles, collapse, createBoard, findMatches, hasObstacles, hasPossibleMove, isMovable, resolveMatches, ruleHazard, suggestMove, swapTiles } from '../game/board'
+import { applyHazard, applyResolution, areAdjacent, clearObstacles, collapse, createBoard, findMatches, hasObstacles, hasPossibleMove, isMovable, placeSpecials, resolveMatches, ruleHazard, suggestMove, swapTiles } from '../game/board'
 import {
   activateMega,
   applyGems,
+  boardOpts,
+  buyItem,
+  chooseEvent,
+  chooseNode,
+  leaveNode,
+  openTreasure,
+  startBombs,
   canEnemyCast,
   canMega,
   canUseSkill,
@@ -72,8 +79,10 @@ export function useGame(pet: Pet, paused = false) {
   const battleRef = useRef(battle)
   const busyRef = useRef(false)
   /** mở hướng dẫn: tạm dừng đồng hồ lượt */
+  /** đầu ván: xem bản đồ chuyến đi trước khi vào trận đầu (đồng hồ lượt và bàn cờ tạm khoá) */
+  const [intro, setIntro] = useState(true)
   const pausedRef = useRef(paused)
-  pausedRef.current = paused
+  pausedRef.current = paused || intro
   const floatId = useRef(0)
   const hitTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   /** tăng khi chơi lại: các chuỗi bất đồng bộ cũ tự dừng */
@@ -169,7 +178,7 @@ export function useGame(pet: Pet, paused = false) {
       let combo = 0
       let preferred = [a, b] // ngọc đặc biệt ưu tiên sinh ra ở ô vừa đổi
       for (;;) {
-        const res = resolveMatches(cur, preferred)
+        const res = resolveMatches(cur, preferred, boardOpts(battleRef.current))
         if (!res.cleared.length) break
         preferred = []
         combo++
@@ -271,7 +280,7 @@ export function useGame(pet: Pet, paused = false) {
   /** Người chơi đổi 2 ngọc (chỉ trong lượt của mình). */
   const trySwap = async (a: Position, b: Position) => {
     const s = battleRef.current
-    if (busyRef.current || s.status !== 'playing' || s.turn !== 'player' || !areAdjacent(a, b)) return
+    if (busyRef.current || pausedRef.current || s.status !== 'playing' || s.turn !== 'player' || !areAdjacent(a, b)) return
     if (!isMovable(boardRef.current[a.r][a.c]) || !isMovable(boardRef.current[b.r][b.c])) {
       play('invalid') // đá hoặc ngọc đóng băng: không đổi chỗ được, không mất lượt
       return
@@ -284,7 +293,7 @@ export function useGame(pet: Pet, paused = false) {
   /** Kỹ năng là hành động tự do trong lượt của mình: không tốn lượt đi. */
   const useSkill = async () => {
     const cur = battleRef.current
-    if (busyRef.current || !canUseSkill(cur)) return
+    if (busyRef.current || pausedRef.current || !canUseSkill(cur)) return
     const e = epoch.current
     setBusyBoth(true)
     const offensive = !!cur.pet.skill.damage
@@ -306,7 +315,7 @@ export function useGame(pet: Pet, paused = false) {
    */
   const doMega = async () => {
     const cur = battleRef.current
-    if (busyRef.current || !canMega(cur)) return
+    if (busyRef.current || pausedRef.current || !canMega(cur)) return
     const e = epoch.current
     setBusyBoth(true)
     setMegaFx(floatId.current++)
@@ -341,12 +350,27 @@ export function useGame(pet: Pet, paused = false) {
     if (res.events.some((e) => e.text.startsWith('Tiến hóa'))) play('special')
   }
 
+  /** Áp dụng một bước ngoài trận (bản đồ, cửa hàng, rương, sự kiện). */
+  const step = (res: Result, sound?: Parameters<typeof play>[0]) => {
+    if (res.state === battleRef.current) return
+    if (sound) play(sound)
+    commit(res)
+  }
+  const pickNode = (i: number) => {
+    if (battleRef.current.status === 'map') step({ state: chooseNode(battleRef.current, i), events: [] }, 'swap')
+  }
+  const buy = (i: number) => step(buyItem(battleRef.current, i), 'special')
+  const openChest = () => step(openTreasure(battleRef.current), 'stageClear')
+  const chooseEventOption = (i: number) => step(chooseEvent(battleRef.current, i), 'special')
+  const leave = () => step({ state: leaveNode(battleRef.current), events: [] }, 'swap')
+
   const restart = () => {
     epoch.current++
     const fresh = createBattle(pet)
     battleRef.current = fresh
     setBattle(fresh)
     setBoardSync(createBoard())
+    setIntro(true)
     setFloats([])
     setNewBest(false)
     setEnemyPick(null)
@@ -362,7 +386,7 @@ export function useGame(pet: Pet, paused = false) {
   useEffect(() => {
     if (stageStatus !== 'playing') return
     const cleaned = hasObstacles(boardRef.current) ? clearObstacles(boardRef.current) : boardRef.current
-    const placed = applyHazard(cleaned, ruleHazard(stageRule(battleRef.current)))
+    const placed = placeSpecials(applyHazard(cleaned, ruleHazard(stageRule(battleRef.current))), 'bomb', startBombs(battleRef.current))
     if (placed !== boardRef.current) setBoardSync(placed)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stage, stageStatus === 'playing'])
@@ -394,5 +418,5 @@ export function useGame(pet: Pet, paused = false) {
     return () => clearInterval(t)
   }, [pushFloats])
 
-  return { board, battle, clearing, busy, floats, hitFlash, shaking, attacker, cast, megaFx, notice, enemyPick, hintMove, best, newBest, trySwap, useSkill, doMega, chooseReward, chooseRest: chooseRestOption, restart }
+  return { board, battle, clearing, busy, floats, hitFlash, shaking, attacker, cast, megaFx, notice, enemyPick, hintMove, best, newBest, trySwap, useSkill, doMega, chooseReward, chooseRest: chooseRestOption, pickNode, buy, openChest, intro, startRun: () => setIntro(false), chooseEvent: chooseEventOption, leave, restart }
 }

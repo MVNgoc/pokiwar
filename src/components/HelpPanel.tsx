@@ -39,9 +39,10 @@ export default function HelpPanel({ onClose, inBattle = false }: { onClose: () =
         </Section>
 
         <Section title="Chuyến đi">
-          <li>Mỗi ván là một chuyến 8-10 điểm dừng, mỗi ván một khác. Hàng lá bài nhỏ phía trên cho biết bạn đang ở đâu.</li>
-          <li><I n="sword" /> trận thường · <I n="skull" /> Tinh anh (mạnh hơn, được chọn 2 phần thưởng) · <I n="camp" /> điểm nghỉ (hồi máu hoặc nhận XP) · <I n="crown" /> Boss cuối.</li>
-          <li>Thắng trận được chọn 1 trong 3 vật phẩm (hoặc nghỉ ngơi). Vật phẩm cộng dồn, mỗi loại tối đa 3 lần.</li>
+          <li>Mỗi ván là một bản đồ 9-11 tầng, mỗi ván một khác. Sau mỗi điểm dừng bạn chọn lối đi tiếp; Boss chờ ở tầng cuối. Chạm hàng lá bài nhỏ phía trên (hoặc nút Bản đồ) để xem toàn cảnh.</li>
+          <li><I n="sword" /> trận thường · <I n="skull" /> Tinh anh (mạnh hơn, được chọn 2 phần thưởng) · <I n="question" /> sự kiện (lựa chọn có lợi hoặc rủi ro) · <I n="bag" /> cửa hàng · <I n="chest" /> rương báu · <I n="camp" /> điểm nghỉ · <I n="crown" /> Boss.</li>
+          <li>Thắng trận nhận <I n="coin" /> xu (Tinh anh nhiều hơn). Tiêu xu ở cửa hàng hoặc trong sự kiện.</li>
+          <li>Thắng trận được chọn 1 trong 3 vật phẩm (hoặc nghỉ ngơi). Vật phẩm cộng dồn, mỗi loại tối đa 3 lần. Vật phẩm <b>cơ chế</b> đổi cách chơi: Lõi Sấm (xếp 4 ra Sét), Cuồng Phong (combo x3+ hồi Nộ), Thùng Thuốc Nổ (Bom đặt sẵn), Giáp Gai, Túi Vàng.</li>
           <li>Một số trận có luật riêng: <I n="timer" /> giới hạn lượt (quá hạn kẻ địch cuồng nộ), <I n="swirl" /> một hệ ngọc mạnh lên, <I n="bolt" /> đồng hồ lượt rút ngắn.</li>
         </Section>
 
